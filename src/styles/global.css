@@ -1,0 +1,173 @@
+@import 'tailwindcss';
+
+/* Consumer Intelligence Portal PRO × Swiss Grid × Enterprise Bento */
+@theme {
+  --color-navy: #102a43;
+  --color-navy-700: #1b3a57;
+  --color-navy-50: #eef3f8;
+  --color-emerald: #087e68;
+  --color-emerald-700: #066553;
+  --color-emerald-50: #e8f5f1;
+  --color-mist: #f5f7fa;
+  --color-gold: #c69238;
+  --color-gold-50: #faf3e4;
+  --color-graphite: #263238;
+  --color-line: #dde3ea;
+  --color-muted: #5b6b79;
+  --color-warn: #b45309;
+  --color-warn-50: #fdf3e3;
+  --color-danger: #b42318;
+  --font-sans: 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Hiragino Sans GB', 'DengXian', 'WenQuanYi Micro Hei', Arial, sans-serif;
+  --breakpoint-xs: 22.5rem;
+}
+
+@layer base {
+  html { font-family: var(--font-sans); color: var(--color-graphite); background: var(--color-mist); -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 5rem; }
+  body { font-size: 16px; line-height: 1.75; font-weight: 400; overflow-wrap: anywhere; min-width: 320px; }
+  h1, h2, h3, h4 { color: var(--color-navy); line-height: 1.35; font-weight: 700; text-wrap: balance; }
+  /* 规格第十六章：H1 移动端 26–32px（768px 以下封顶 32px，大屏手机横屏也不超出），桌面端 36–42px（1024px 起约 40px） */
+  h1 { font-size: clamp(1.625rem, 1.2rem + 2vw, 2rem); }
+  @media (min-width: 768px) { h1 { font-size: clamp(2rem, 1.2rem + 2vw, 2.5rem); } }
+  /* 规格第十六章：H2 24–28px（320px 宽时 24px，1024px 及以上 28px） */
+  h2 { font-size: clamp(1.5rem, 1.39rem + 0.57vw, 1.75rem); font-weight: 700; }
+  h3 { font-size: clamp(1.125rem, 1.05rem + 0.3vw, 1.3125rem); font-weight: 600; }
+  a { color: var(--color-emerald-700); text-underline-offset: 3px; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 3px solid var(--color-gold); outline-offset: 2px; border-radius: 4px; }
+  img { max-width: 100%; height: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  button, input, select { font: inherit; }
+  .num { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; animation: none !important; } }
+}
+
+@layer components {
+  .wrap { width: 100%; max-width: 1440px; margin-inline: auto; padding-inline: 16px; }
+  @media (min-width: 768px) { .wrap { padding-inline: 24px; } }
+  @media (min-width: 1280px) { .wrap { padding-inline: 32px; } }
+  .grid12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+  @media (min-width: 1024px) { .grid12 { gap: 24px; } }
+
+  .card { background: #fff; border: 1px solid var(--color-line); border-radius: 12px; padding: 16px; min-width: 0; }
+  @media (min-width: 768px) { .card { padding: 24px; } }
+  .card-tight { padding: 12px 16px; }
+  .section { margin-block: 32px; }
+  @media (min-width: 1024px) { .section { margin-block: 48px; } }
+  .section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
+  .section-head h2 { position: relative; padding-left: 14px; }
+  .section-head h2::before { content: ''; position: absolute; left: 0; top: 0.2em; bottom: 0.2em; width: 4px; border-radius: 2px; background: var(--color-emerald); }
+  .section-desc { color: var(--color-muted); font-size: 15px; max-width: 72ch; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 18px; border-radius: 8px; font-size: 15px; font-weight: 600; border: 1px solid transparent; cursor: pointer; text-decoration: none !important; transition: background-color .15s, border-color .15s; }
+  .btn-primary { background: var(--color-emerald); color: #fff; }
+  .btn-primary:hover { background: var(--color-emerald-700); }
+  .btn-navy { background: var(--color-navy); color: #fff; }
+  .btn-navy:hover { background: var(--color-navy-700); }
+  .btn-ghost { background: #fff; color: var(--color-navy); border-color: var(--color-line); }
+  .btn-ghost:hover { border-color: var(--color-navy); }
+  .btn-sm { min-height: 44px; padding: 4px 12px; font-size: 14px; }
+
+  .tag { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; font-size: 13px; line-height: 1.6; background: var(--color-navy-50); color: var(--color-navy); white-space: nowrap; }
+  .tag-emerald { background: var(--color-emerald-50); color: var(--color-emerald-700); }
+  .tag-gold { background: var(--color-gold-50); color: #7a5a1c; }
+  .tag-warn { background: var(--color-warn-50); color: var(--color-warn); }
+  .price { color: var(--color-emerald-700); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--color-muted); }
+  .small { font-size: 14px; line-height: 1.65; }
+  .xs { font-size: 13px; line-height: 1.6; }
+
+  .stat { display: flex; flex-direction: column; gap: 2px; }
+  .stat-value { font-size: clamp(1.375rem, 1.1rem + 1vw, 1.875rem); font-weight: 700; color: var(--color-navy); line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .stat-label { font-size: 13px; color: var(--color-muted); }
+
+  /* 数据表：≥768px 为表格，<768px 自动转为纵向信息卡片（不依赖横向滚动）。
+     7 列及以上的宽表在 768–1023px 也转为卡片（两列排布），否则列会被压成一字一行。 */
+  .dtable { width: 100%; font-size: 15px; background: #fff; border: 1px solid var(--color-line); border-radius: 12px; overflow: hidden; }
+  .dtable caption { text-align: left; padding: 12px 16px; font-size: 14px; color: var(--color-muted); caption-side: top; }
+  /* 表头允许折行：空间够时自动排成一行，多列表格放不下时换行，而不是把表格撑出容器 */
+  .dtable th { background: var(--color-navy); color: #fff; font-weight: 600; text-align: left; padding: 10px 14px; font-size: 14px; }
+  .dtable td { padding: 10px 14px; border-top: 1px solid var(--color-line); vertical-align: top; }
+  .dtable tbody tr:nth-child(even) td { background: #fafbfc; }
+  .dtable td.n, .dtable th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  /* 桌面表格：数值本身不折行（body 的 overflow-wrap:anywhere 会把“¥0.14/GB”拆成两行并挤窄列宽）；
+     数值下方或后面的补充说明（.block / .xs / .small：套餐名、样本范围等）允许折行，否则整列被撑宽、表格超出容器。
+     表头优先按词折行（不把“节点数”拆成“节点 / 数”），只有单个词比列宽还长时才在词内断开，不会撑破容器。 */
+  @media (min-width: 768px) {
+    .dtable th { word-break: keep-all; overflow-wrap: anywhere; }
+    .dtable td { overflow-wrap: break-word; }
+    .dtable td.n, .dtable td.nw { white-space: nowrap; }
+    .dtable td.n :is(.block, .xs, .small), .dtable td.nw :is(.block, .xs, .small) { white-space: normal; }
+  }
+  /* 平板与小桌面（768–1279px）：收窄单元格内边距 */
+  @media (min-width: 768px) and (max-width: 1279.98px) {
+    .dtable th, .dtable td { padding: 8px 10px; }
+  }
+  /* 卡片模式。下面两段规则内容相同（第二段只作用于 7 列及以上的宽表，并排成两列），修改时请同步。 */
+  @media (max-width: 767.98px) {
+    .dtable { border: 0; background: transparent; display: block; }
+    .dtable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .dtable tbody, .dtable tr, .dtable caption { display: block; }
+    .dtable caption { padding: 0 0 8px; }
+    .dtable tr { background: #fff; border: 1px solid var(--color-line); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+    .dtable td { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: 0.3em; row-gap: 2px; padding: 5px 0; border: 0; background: transparent !important; text-align: right; }
+    .dtable td::before { content: attr(data-label); flex: none; margin-right: auto; padding-right: 16px; color: var(--color-muted); font-size: 13px; text-align: left; }
+    .dtable td > .block { flex-basis: 100%; }
+    .dtable td.lead { display: block; text-align: left; font-weight: 600; font-size: 16px; color: var(--color-navy); padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--color-line); }
+    .dtable td.lead::before { content: none; }
+    .dtable td.n { text-align: right; }
+    .dtable td:empty { display: none; }
+  }
+  @media (min-width: 768px) and (max-width: 1023.98px) {
+    .dtable:has(> thead > tr > th:nth-child(7)) {
+      border: 0; background: transparent; display: block;
+      & thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+      & caption { display: block; padding: 0 0 8px; }
+      & tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+      & tr { display: block; background: #fff; border: 1px solid var(--color-line); border-radius: 12px; padding: 12px 14px; }
+      & td { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; column-gap: 0.3em; row-gap: 2px; padding: 5px 0; border: 0; background: transparent !important; text-align: right; white-space: normal; }
+      & td::before { content: attr(data-label); flex: none; margin-right: auto; padding-right: 16px; color: var(--color-muted); font-size: 13px; text-align: left; }
+      & td > .block { flex-basis: 100%; }
+      & td.lead { display: block; text-align: left; font-weight: 600; font-size: 16px; color: var(--color-navy); padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--color-line); }
+      & td.lead::before { content: none; }
+      & td:empty { display: none; }
+    }
+  }
+
+  .prose { max-width: 76ch; font-size: 16px; line-height: 1.8; }
+  .prose > * + * { margin-top: 1em; }
+  .prose h2 { margin-top: 2em; padding-bottom: 6px; border-bottom: 1px solid var(--color-line); }
+  .prose h3 { margin-top: 1.6em; }
+  .prose ul { list-style: disc; padding-left: 1.4em; }
+  .prose ol { list-style: decimal; padding-left: 1.4em; }
+  .prose li + li { margin-top: 0.35em; }
+  .prose strong { color: var(--color-navy); font-weight: 600; }
+  .prose blockquote { border-left: 4px solid var(--color-emerald); background: var(--color-emerald-50); padding: 10px 16px; border-radius: 0 8px 8px 0; }
+  .prose table { font-size: 15px; display: block; overflow-x: auto; max-width: 100%; }
+  .prose th, .prose td { border: 1px solid var(--color-line); padding: 8px 12px; text-align: left; }
+  .prose th { background: var(--color-navy-50); font-weight: 600; white-space: nowrap; }
+  .prose code { background: var(--color-navy-50); padding: 1px 6px; border-radius: 4px; font-size: 0.92em; }
+
+  .callout { border: 1px solid var(--color-line); border-left: 4px solid var(--color-navy); background: #fff; border-radius: 8px; padding: 12px 16px; font-size: 15px; }
+  .callout-warn { border-left-color: var(--color-gold); background: var(--color-gold-50); }
+  .callout-ok { border-left-color: var(--color-emerald); background: var(--color-emerald-50); }
+
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field label, .field .label { font-size: 14px; font-weight: 500; color: var(--color-navy); }
+  .input { min-height: 44px; width: 100%; padding: 8px 12px; border: 1px solid #b8c4cf; border-radius: 8px; background: #fff; font-size: 16px; color: var(--color-graphite); }
+  .input:focus { border-color: var(--color-emerald); }
+  .result { background: var(--color-emerald-50); border: 1px solid #bfe3d9; border-radius: 10px; padding: 14px 16px; }
+  .result-empty { background: var(--color-mist); border: 1px dashed #b8c4cf; border-radius: 10px; padding: 16px; color: var(--color-muted); font-size: 15px; }
+
+  .bar { height: 8px; border-radius: 999px; background: #e6ebf0; overflow: hidden; }
+  .bar > span { display: block; height: 100%; border-radius: 999px; background: var(--color-emerald); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { min-height: 44px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--color-line); background: #fff; font-size: 14px; cursor: pointer; color: var(--color-navy); }
+  .chip[aria-pressed='true'], .chip[aria-selected='true'] { background: var(--color-navy); color: #fff; border-color: var(--color-navy); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  details.faq { border-bottom: 1px solid var(--color-line); }
+  details.faq summary { cursor: pointer; padding: 14px 28px 14px 0; font-weight: 600; color: var(--color-navy); list-style: none; position: relative; }
+  details.faq summary::-webkit-details-marker { display: none; }
+  details.faq summary::after { content: '+'; position: absolute; right: 4px; top: 12px; font-size: 20px; color: var(--color-emerald); }
+  details.faq[open] summary::after { content: '–'; }
+  details.faq .faq-a { padding: 0 0 16px; color: var(--color-graphite); max-width: 76ch; }
+}

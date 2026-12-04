@@ -1,0 +1,254 @@
+---
+// /knowledge/traffic/ 每月流量需求估算（“每月流量需求估算”工具的归属页，锚点 #traffic-estimator）。
+// 只回答“需要多少流量”；重置、结转、倍率等规则在 /knowledge/traffic-rules/。
+// 每小时流量统一取自 pricing.ts 的 USAGE_RATES；余量比例与取整步长与估算工具（src/tools/traffic-estimator.ts）一致。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import ClientData from '../../../components/ClientData.astro';
+import TrafficEstimator from '../../../components/tools/TrafficEstimator.astro';
+import { regularOffers, DATA_DATE, type OfferRow } from '../../../lib/data.ts';
+import { USAGE_RATES, estimateMonthlyGB, fmtCNY, fmtGB, round } from '../../../lib/pricing.ts';
+
+type Hours = Record<string, number>;
+const MONTH_DAYS = 30;
+const HEADROOM = 0.2; // 在估算值上留约 20% 余量
+const STEP_GB = 10; // 建议值向上取整到 10 GB
+const REF_SIZES = [100, 200]; // 常被问到的两个规格（GB/月）
+const rateOf = (key: string) => {
+  const r = USAGE_RATES.find((x) => x.key === key);
+  if (!r) throw new Error(`/knowledge/traffic/: USAGE_RATES 缺少 ${key}`);
+  return r;
+};
+const web = rateOf('web');
+const short = rateOf('short');
+const v1080 = rateOf('v1080');
+const v4k = rateOf('v4k');
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const suggestOf = (gb: number) => Math.ceil((gb * (1 + HEADROOM)) / STEP_GB) * STEP_GB;
+const describe = (h: Hours) =>
+  USAGE_RATES.filter((r) => (h[r.key] ?? 0) > 0)
+    .map((r) => `${r.label.replace(/\s*\/\s*/g, '/')} ${h[r.key]} 小时`)
+    .join('、');
+const headroomPct = round(HEADROOM * 100, 0);
+
+// ---------- 常规月付报价：用于“能覆盖这个用量的有哪些” ----------
+const monthly = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null);
+const covering = (gb: number): OfferRow[] =>
+  monthly.filter((o) => (o.monthlyGB as number) >= gb).sort((a, b) => a.price - b.price || (a.perGB ?? Infinity) - (b.perGB ?? Infinity));
+
+// ---------- 各用途每小时流量 ----------
+const rateRows = USAGE_RATES.map((r) => ({ r, perMonth: round(r.gbPerHour * MONTH_DAYS, 1) }));
+const fourKvs1080 = round(v4k.gbPerHour / v1080.gbPerHour, 1);
+const shortVsWeb = round(short.gbPerHour / web.gbPerHour, 0);
+
+// ---------- 100GB / 200GB 能用多久 ----------
+const BASE_HOURS: Hours = { web: 2, short: 1 }; // 日常底量假设：每天网页/AI 2 小时 + 短视频 1 小时
+const baseGB = estimateMonthlyGB(BASE_HOURS, 0, MONTH_DAYS);
+const sizeRows = REF_SIZES.map((s) => {
+  const hoursOf = (rate: number) => ({ month: round(s / rate, 1), day: round(s / rate / MONTH_DAYS, 1) });
+  return {
+    s,
+    perDay: round(s / MONTH_DAYS, 2),
+    v1080: hoursOf(v1080.gbPerHour),
+    short: hoursOf(short.gbPerHour),
+    web: hoursOf(web.gbPerHour),
+    videoAfterBase: round(Math.max(s - baseGB, 0) / (v1080.gbPerHour * MONTH_DAYS), 1),
+  };
+});
+const [size1, size2] = sizeRows;
+const fourKDailyMonth = estimateMonthlyGB({ v4k: 1 }, 0, MONTH_DAYS);
+
+// ---------- 三种典型用法 ----------
+const personas = [
+  { key: 'light', label: '轻度', note: '查资料、用 AI、听歌为主，偶尔刷短视频', hours: { web: 1.5, music: 1, short: 0.5 } as Hours, download: 0 },
+  { key: 'daily', label: '日常', note: '每天刷短视频，晚上看一集 1080p 的剧', hours: { web: 2, short: 1, v1080: 1 } as Hours, download: 0 },
+  { key: 'av', label: '影音为主', note: '每天两三个小时高清视频，周末看 4K，偶尔下载', hours: { web: 2, v1080: 2.5, v4k: 0.5 } as Hours, download: 20 },
+].map((p) => {
+  const gb = estimateMonthlyGB(p.hours, p.download, MONTH_DAYS);
+  const need = suggestOf(gb);
+  const fit = covering(need);
+  return { ...p, gb, need, fitCount: fit.length, cheapest: fit[0] ?? null };
+});
+const pLight = personas[0];
+const pDaily = personas[1];
+const pAv = personas[2];
+const personaSpread = round(pAv.gb / pLight.gb, 0);
+const HEAVY_FROM = 300; // “大流量”起点，与 /users/ 的口径一致（GB/月）
+const minMonthlyGB = minOf(monthly.map((o) => o.monthlyGB as number));
+const smallOffers = regularOffers.filter((o) => o.type === 'annual-small' && o.monthlyGB != null);
+const smallFitLight = smallOffers.filter((o) => (o.monthlyGB as number) >= pLight.need).sort((a, b) => a.price - b.price);
+
+// ---------- 多设备、多人共用 ----------
+const HOUSEHOLD: { who: string; hours: Hours }[] = [
+  { who: '家人甲的手机', hours: { short: 1, web: 1 } },
+  { who: '家人乙的手机', hours: { short: 1, web: 1 } },
+  { who: '客厅电视', hours: { v1080: 1.5 } },
+  { who: '笔记本电脑', hours: { web: 2, meeting: 0.5 } },
+];
+const householdRows = HOUSEHOLD.map((h) => ({ ...h, gb: estimateMonthlyGB(h.hours, 0, MONTH_DAYS) }));
+const householdGB = round(householdRows.reduce((sum, h) => sum + h.gb, 0), 1);
+const householdNeed = suggestOf(householdGB);
+const tvRow = householdRows.find((h) => h.who === '客厅电视') ?? householdRows[0];
+const tvShare = round((tvRow.gb / householdGB) * 100, 0);
+const householdFit = covering(householdNeed);
+
+// ---------- 余量的代价 ----------
+const dailyNoHeadroom = covering(pDaily.gb)[0] ?? null;
+const dailyWithHeadroom = covering(pDaily.need)[0] ?? null;
+const headroomFree = dailyNoHeadroom != null && dailyWithHeadroom != null && dailyNoHeadroom.offerId === dailyWithHeadroom.offerId;
+
+// ---------- 按估算结果找套餐 ----------
+const upTo1 = monthly.filter((o) => (o.monthlyGB as number) <= size1.s);
+const upTo2 = monthly.filter((o) => (o.monthlyGB as number) > size1.s && (o.monthlyGB as number) <= size2.s);
+const priceRange = (xs: OfferRow[]) => (xs.length ? `${fmtCNY(minOf(xs.map((o) => o.price)))}–${fmtCNY(maxOf(xs.map((o) => o.price)))}` : '—');
+---
+<Base path="/knowledge/traffic/">
+  <p slot="lead">
+    每月需要多少流量，取决于时间花在哪些用途上：同样一小时，网页和 AI 对话约 {web.gbPerHour} GB，1080p 视频约 {v1080.gbPerHour} GB，4K 视频约 {v4k.gbPerHour} GB。本页列出各类用途的每小时参考值，回答 {size1.s}GB、{size2.s}GB 够不够用，用三组典型用法算出月用量；页内的估算工具可以换成你自己的使用时长。
+  </p>
+
+  <ClientData />
+
+  <Section title="各类用途每小时用多少流量" id="rates" desc="参考值为常见码率的近似值，实际会随平台、画质设置和个人习惯变化。">
+    <table class="dtable">
+      <caption>各用途的每小时参考流量，以及每天用 1 小时、连续 {MONTH_DAYS} 天的合计 · 全站估算统一使用这组数值</caption>
+      <thead>
+        <tr><th scope="col">用途</th><th scope="col" class="n">每小时约</th><th scope="col" class="n">每天 1 小时，一个月</th><th scope="col">说明</th></tr>
+      </thead>
+      <tbody>
+        {rateRows.map(({ r, perMonth }) => (
+          <tr>
+            <td class="lead" data-label="用途">{r.label}</td>
+            <td class="n" data-label="每小时约">{r.gbPerHour} GB</td>
+            <td class="n" data-label="每天 1 小时，一个月">{fmtGB(perMonth)}</td>
+            <td class="small max-md:text-left" data-label="说明">{r.hint}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        这张表里最需要记住的是量级差距：刷一小时短视频的流量，相当于浏览网页或和 AI 对话约 {shortVsWeb} 小时；同样的观看时长，4K 约是 1080p 的 {fourKvs1080} 倍。所以估算月流量时，网页、聊天、AI 工具可以粗略带过，真正决定档位的是看视频的时长和清晰度。下载与系统更新没有固定速率，按实际文件大小计入即可，游戏更新、网盘同步这类一次几十 GB 的项目，往往比日常浏览加起来还多。
+      </p>
+    </div>
+  </Section>
+
+  <Section title={`${size1.s}GB 够用吗？${size2.s}GB 够用吗？`} id="enough" desc={`把一个月的流量全部用在单一用途上，大约能用多久；按每月 ${MONTH_DAYS} 天平均到每天。`}>
+    <table class="dtable">
+      <caption>{size1.s} GB 与 {size2.s} GB 按单一用途折算的可用时长（小时）· 由上表的每小时参考值计算</caption>
+      <thead>
+        <tr><th scope="col">每月流量</th><th scope="col" class="n">平均每天</th><th scope="col" class="n">全部看 1080p</th><th scope="col" class="n">全部刷短视频</th><th scope="col" class="n">全部用于网页/AI</th></tr>
+      </thead>
+      <tbody>
+        {sizeRows.map((r) => (
+          <tr>
+            <td class="lead" data-label="每月流量">{fmtGB(r.s)}</td>
+            <td class="n" data-label="平均每天">{r.perDay} GB</td>
+            <td class="n" data-label="全部看 1080p">约 {r.v1080.month} 小时<span class="xs muted block">每天约 {r.v1080.day} 小时</span></td>
+            <td class="n" data-label="全部刷短视频">约 {r.short.month} 小时<span class="xs muted block">每天约 {r.short.day} 小时</span></td>
+            <td class="n" data-label="全部用于网页/AI">约 {r.web.month} 小时<span class="xs muted block">每天约 {r.web.day} 小时</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <h3>{size1.s}GB：不常看长视频的个人够用</h3>
+      <p>
+        {size1.s} GB 平均到每天是 {size1.perDay} GB。只用网页、AI 对话和音乐的话，一个人很难用完：按上表，全部用于网页/AI 要每天 {size1.web.day} 小时才能用光{size1.web.day > 24 && '，比一天还长'}。分水岭在视频：设想一个日常底量，每天网页/AI 2 小时加短视频 1 小时，一个月约 {fmtGB(baseGB)}；{size1.s} GB 扣掉这部分，剩下的每天还能看约 {size1.videoAfterBase} 小时 1080p。也就是说，每天固定追一集剧的人已经处在边缘，下面“日常”那组用法估出来是 {fmtGB(pDaily.gb)}，{pDaily.gb > size1.s ? `已经略超过 ${size1.s} GB` : `刚好落在 ${size1.s} GB 以内`}。
+      </p>
+      <h3>{size2.s}GB：每天一两小时高清视频的个人够用</h3>
+      <p>
+        同样扣掉日常底量，{size2.s} GB 每天还能看约 {size2.videoAfterBase} 小时 1080p，覆盖大多数“每天看一两集”的个人用法。换成 4K 情况就不同：每天只看 1 小时，一个月就是 {fmtGB(fourKDailyMonth)}{fourKDailyMonth > size2.s ? `，已经超过 ${size2.s} GB` : ''}。两三个人共用一个套餐时，{size2.s} GB 要按人头分，结论也会跟着变，算法见下文。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="三种典型用法的月用量" id="personas" desc={`每天的使用时长是写明的假设；建议档位 = 估算值加约 ${headroomPct}% 余量后，向上取整到 ${STEP_GB} GB。`}>
+    <table class="dtable">
+      <caption>三组用量假设、估算月用量与可以覆盖的月付报价 · 报价数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">用法</th><th scope="col">每天的使用假设</th><th scope="col" class="n">估算月用量</th><th scope="col" class="n">建议每月不少于</th><th scope="col">可覆盖的月付报价</th></tr>
+      </thead>
+      <tbody>
+        {personas.map((p) => (
+          <tr>
+            <td class="lead" data-label="用法">{p.label}<span class="xs muted block font-normal">{p.note}</span></td>
+            <td class="small max-md:text-left" data-label="每天的假设">{describe(p.hours)}{p.download > 0 && `；每月另有约 ${p.download} GB 下载`}</td>
+            <td class="n" data-label="估算月用量">约 {fmtGB(p.gb)}</td>
+            <td class="n" data-label="建议不少于">{fmtGB(p.need)}</td>
+            <td class="small max-md:text-left" data-label="可覆盖的月付">
+              {p.cheapest ? <>{p.fitCount} 条，月付最低的是 <a href={p.cheapest.brandUrl}>{p.cheapest.brandName}</a>「{p.cheapest.planName}」{fmtGB(p.cheapest.monthlyGB)} {fmtCNY(p.cheapest.price)}</> : <span class="muted">当前资料中没有单个月付档能覆盖</span>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        三组用量从约 {fmtGB(pLight.gb)} 到约 {fmtGB(pAv.gb)}，相差约 {personaSpread} 倍，差别几乎全部来自视频。{pLight.need < minMonthlyGB
+          ? `轻度用法加上余量也只有 ${fmtGB(pLight.need)}，而月付档最小是 ${fmtGB(minMonthlyGB)}，按月买注定用不完；`
+          : `轻度用法加上余量是 ${fmtGB(pLight.need)}；`}这类用户还可以看每月 {fmtGB(minOf(smallOffers.map((o) => o.monthlyGB as number)))}–{fmtGB(maxOf(smallOffers.map((o) => o.monthlyGB as number)))} 的年付小包{smallFitLight.length > 0 && `（满足 ${fmtGB(pLight.need)} 的有 ${smallFitLight.length} 个，一年 ${fmtCNY(smallFitLight[0].price)} 起，需一次付清）`}，两种方案的取舍见 <a href="/users/light/">轻度使用用户</a>。{pAv.gb >= HEAVY_FROM ? '影音为主的用法则已经进入大流量的范围' : '影音为主的用法已经接近大流量的范围'}{pAv.cheapest && `，能覆盖 ${fmtGB(pAv.need)} 的月付档最低 ${fmtCNY(pAv.cheapest.price)}`}，选档细节见 <a href="/users/heavy/">大流量用户</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="流量需求估算" id="traffic-estimator" desc="填入你自己每天在各用途上的时长，工具按同一组参考值估算月用量，并列出每月流量足够的月付套餐。">
+    <TrafficEstimator title="按自己的使用时长估算" />
+    <div class="prose mt-6">
+      <p>
+        填写时有两个小技巧。一是按“平均每天”填，周末看得多、工作日看得少的，可以把一周的总时长除以 7；二是多台设备、多个人共用时，把各自的时长相加，哪怕加起来超过 24 小时也没关系。工具给出的“建议关注的每月流量”已经包含约 {headroomPct}% 的余量，可以直接拿去对照套餐的每月流量。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="多台设备、多人共用怎么算" id="households">
+    <table class="dtable">
+      <caption>一个四台设备家庭的示例估算 · 每天时长为假设值 · 每月按 {MONTH_DAYS} 天</caption>
+      <thead>
+        <tr><th scope="col">设备</th><th scope="col">每天的使用假设</th><th scope="col" class="n">估算月用量</th></tr>
+      </thead>
+      <tbody>
+        {householdRows.map((h) => (
+          <tr>
+            <td class="lead" data-label="设备">{h.who}</td>
+            <td class="small max-md:text-left" data-label="每天的假设">{describe(h.hours)}</td>
+            <td class="n" data-label="估算月用量">约 {fmtGB(h.gb)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        多数套餐的设备数不设上限，但所有设备扣的是同一份流量，所以一家人的用量要逐台相加。上面的四台设备合计约 {fmtGB(householdGB)}，加上余量后应看每月不少于 {fmtGB(householdNeed)} 的档位{householdFit.length > 0 && `，当前资料中这样的月付报价有 ${householdFit.length} 条`}。其中客厅电视一台就占了约 {tvShare}%：电视和投屏通常默认较高的清晰度，又是几个人一起看，是家庭用量里最容易被低估的一项。此外，手机相册自动备份、系统和应用在后台更新，也都走同一份流量。设备数量与账号共用的规定见 <a href="/knowledge/device-limits/">设备与账户限制</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title={`为什么要留约 ${headroomPct}% 余量`} id="headroom">
+    <div class="prose">
+      <p>
+        估算值是按平均每天算的，真实的月份会有起伏：假期看得多，视频平台自动把画质调高，某个月恰好有一次大的系统更新。流量在月中用完，要么等下一次重置，要么额外花钱补充，补充方式各家规定不同（见 <a href="/knowledge/traffic-rules/">流量使用与重置规则</a>）。在估算值上多留约 {headroomPct}%，是为了让这些起伏不至于让你在月底断档。
+      </p>
+      <p>
+        余量通常不必多花钱。套餐档位之间间隔较大，{headroomFree && dailyWithHeadroom
+          ? `以“日常”用法为例，估算 ${fmtGB(pDaily.gb)}、加余量后 ${fmtGB(pDaily.need)}，两种口径下月付最低的都是 ${dailyWithHeadroom.brandName}「${dailyWithHeadroom.planName}」（${fmtGB(dailyWithHeadroom.monthlyGB)}，${fmtCNY(dailyWithHeadroom.price)}），留余量并没有让账单变贵。`
+          : dailyNoHeadroom && dailyWithHeadroom
+            ? `以“日常”用法为例，不留余量时月付最低 ${fmtCNY(dailyNoHeadroom.price)}，留余量后是 ${fmtCNY(dailyWithHeadroom.price)}，差额就是这份保险的价钱。`
+            : '多数情况下留出的余量仍落在同一个档位里。'}
+        反过来，余量也不宜留得太多：周期套餐当月没用完的流量通常不会留到下个月，多买的部分就是白付的钱，具体能浪费多少可以看 <a href="/articles/unused-traffic-waste/">未用完的流量会造成多少浪费</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="按估算结果去找套餐" id="find-plans">
+    <div class="prose">
+      <p>
+        当前收录的常规月付报价里，每月不超过 {fmtGB(size1.s)} 的只有 {upTo1.length} 条（月付 {priceRange(upTo1)}），每月超过 {size1.s} GB、不超过 {size2.s} GB 的有 {upTo2.length} 条（月付 {priceRange(upTo2)}），另有 {smallOffers.length} 个年付小包每月 {fmtGB(minOf(smallOffers.map((o) => o.monthlyGB as number)))}–{fmtGB(maxOf(smallOffers.map((o) => o.monthlyGB as number)))}。月付档最小也有 {fmtGB(minMonthlyGB)}，估出来只有几十 GB 的人，按月买基本都会有富余。
+      </p>
+      <p>
+        有了自己的估算值，下一步是按档位比较：<a href="/plans/">套餐比较</a> 按每月流量把套餐分档，并说明相邻档位差在哪里；只想按月付的，可以直接看 <a href="/plans/monthly/">月付套餐</a> 的完整清单。估算只是起点，买首月时不妨选一个刚好够用的档位，月底到客户端或用户中心看实际用了多少，再决定升档还是降档。
+      </p>
+    </div>
+  </Section>
+</Base>

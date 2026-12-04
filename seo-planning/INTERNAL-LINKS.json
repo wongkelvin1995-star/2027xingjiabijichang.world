@@ -1,0 +1,809 @@
+{
+  "note": "主题集群内部链接：parent 用于面包屑，related 由 RelatedLinks 组件渲染。锚文本取目标页 crumb，避免全站同一关键词锚文本堆砌。",
+  "links": [
+    {
+      "url": "/",
+      "parent": null,
+      "related": [
+        "/ranking/",
+        "/pricing/",
+        "/plans/",
+        "/budget/",
+        "/brands/",
+        "/reviews/",
+        "/calculator/",
+        "/guide/",
+        "/beginners/",
+        "/methodology/",
+        "/articles/"
+      ]
+    },
+    {
+      "url": "/ranking/",
+      "parent": "/",
+      "related": [
+        "/methodology/",
+        "/pricing/",
+        "/brands/",
+        "/reviews/"
+      ]
+    },
+    {
+      "url": "/guide/",
+      "parent": "/",
+      "related": [
+        "/beginners/",
+        "/budget/",
+        "/knowledge/traffic/",
+        "/knowledge/refund/",
+        "/plans/"
+      ]
+    },
+    {
+      "url": "/pricing/",
+      "parent": "/",
+      "related": [
+        "/plans/",
+        "/brands/",
+        "/calculator/",
+        "/knowledge/discounts/",
+        "/budget/"
+      ]
+    },
+    {
+      "url": "/plans/",
+      "parent": "/",
+      "related": [
+        "/plans/monthly/",
+        "/plans/annual/",
+        "/plans/non-expiring/",
+        "/pricing/",
+        "/knowledge/traffic-rules/"
+      ]
+    },
+    {
+      "url": "/plans/monthly/",
+      "parent": "/plans/",
+      "related": [
+        "/plans/annual/",
+        "/budget/20-50/",
+        "/calculator/"
+      ]
+    },
+    {
+      "url": "/plans/annual/",
+      "parent": "/plans/",
+      "related": [
+        "/plans/monthly/",
+        "/budget/under-10/",
+        "/knowledge/refund/",
+        "/calculator/"
+      ]
+    },
+    {
+      "url": "/plans/non-expiring/",
+      "parent": "/plans/",
+      "related": [
+        "/users/light/",
+        "/knowledge/traffic-rules/",
+        "/calculator/"
+      ]
+    },
+    {
+      "url": "/calculator/",
+      "parent": "/",
+      "related": [
+        "/knowledge/traffic/",
+        "/knowledge/discounts/",
+        "/plans/annual/",
+        "/tools/"
+      ]
+    },
+    {
+      "url": "/budget/",
+      "parent": "/",
+      "related": [
+        "/budget/under-10/",
+        "/budget/10-20/",
+        "/budget/20-50/",
+        "/budget/50-plus/",
+        "/pricing/",
+        "/calculator/"
+      ]
+    },
+    {
+      "url": "/budget/under-10/",
+      "parent": "/budget/",
+      "related": [
+        "/plans/annual/",
+        "/users/students/",
+        "/users/light/"
+      ]
+    },
+    {
+      "url": "/budget/10-20/",
+      "parent": "/budget/",
+      "related": [
+        "/plans/monthly/",
+        "/users/everyday/",
+        "/knowledge/discounts/"
+      ]
+    },
+    {
+      "url": "/budget/20-50/",
+      "parent": "/budget/",
+      "related": [
+        "/plans/monthly/",
+        "/users/video/",
+        "/users/work/"
+      ]
+    },
+    {
+      "url": "/budget/50-plus/",
+      "parent": "/budget/",
+      "related": [
+        "/users/heavy/",
+        "/research/price-performance/"
+      ]
+    },
+    {
+      "url": "/users/",
+      "parent": "/",
+      "related": [
+        "/users/students/",
+        "/users/light/",
+        "/users/heavy/",
+        "/users/video/",
+        "/users/work/",
+        "/users/everyday/",
+        "/users/niche/",
+        "/guide/"
+      ]
+    },
+    {
+      "url": "/users/students/",
+      "parent": "/users/",
+      "related": [
+        "/budget/under-10/",
+        "/budget/10-20/",
+        "/knowledge/traffic/"
+      ]
+    },
+    {
+      "url": "/users/light/",
+      "parent": "/users/",
+      "related": [
+        "/plans/non-expiring/",
+        "/budget/under-10/",
+        "/knowledge/traffic/"
+      ]
+    },
+    {
+      "url": "/users/heavy/",
+      "parent": "/users/",
+      "related": [
+        "/budget/50-plus/",
+        "/knowledge/traffic-rules/",
+        "/reviews/peak-hours/"
+      ]
+    },
+    {
+      "url": "/users/niche/",
+      "parent": "/users/",
+      "related": [
+        "/brands/",
+        "/knowledge/refund/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/beginners/",
+      "parent": "/",
+      "related": [
+        "/guide/",
+        "/knowledge/",
+        "/knowledge/refund/",
+        "/budget/"
+      ]
+    },
+    {
+      "url": "/brands/",
+      "parent": "/",
+      "related": [
+        "/pricing/",
+        "/ranking/",
+        "/reviews/",
+        "/disclosure/"
+      ]
+    },
+    {
+      "url": "/reviews/",
+      "parent": "/",
+      "related": [
+        "/reviews/latency/",
+        "/reviews/speed/",
+        "/reviews/peak-hours/",
+        "/methodology/",
+        "/data-sources/"
+      ]
+    },
+    {
+      "url": "/reviews/latency/",
+      "parent": "/reviews/",
+      "related": [
+        "/reviews/peak-hours/",
+        "/reviews/speed/",
+        "/research/price-performance/"
+      ]
+    },
+    {
+      "url": "/reviews/speed/",
+      "parent": "/reviews/",
+      "related": [
+        "/reviews/latency/",
+        "/reviews/peak-hours/",
+        "/data-sources/"
+      ]
+    },
+    {
+      "url": "/reviews/peak-hours/",
+      "parent": "/reviews/",
+      "related": [
+        "/reviews/latency/",
+        "/users/video/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/research/",
+      "parent": "/",
+      "related": [
+        "/research/price-performance/",
+        "/articles/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/research/price-performance/",
+      "parent": "/research/",
+      "related": [
+        "/reviews/",
+        "/pricing/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/methodology/",
+      "parent": "/",
+      "related": [
+        "/ranking/",
+        "/data-sources/",
+        "/disclosure/",
+        "/reviews/"
+      ]
+    },
+    {
+      "url": "/knowledge/",
+      "parent": "/",
+      "related": [
+        "/knowledge/refund/",
+        "/knowledge/discounts/",
+        "/knowledge/traffic/",
+        "/knowledge/traffic-rules/",
+        "/knowledge/device-limits/",
+        "/knowledge/privacy/",
+        "/beginners/"
+      ]
+    },
+    {
+      "url": "/knowledge/refund/",
+      "parent": "/knowledge/",
+      "related": [
+        "/plans/annual/",
+        "/knowledge/privacy/",
+        "/beginners/"
+      ]
+    },
+    {
+      "url": "/knowledge/discounts/",
+      "parent": "/knowledge/",
+      "related": [
+        "/pricing/",
+        "/calculator/",
+        "/disclosure/"
+      ]
+    },
+    {
+      "url": "/knowledge/traffic/",
+      "parent": "/knowledge/",
+      "related": [
+        "/knowledge/traffic-rules/",
+        "/calculator/",
+        "/users/"
+      ]
+    },
+    {
+      "url": "/knowledge/traffic-rules/",
+      "parent": "/knowledge/",
+      "related": [
+        "/knowledge/traffic/",
+        "/plans/non-expiring/",
+        "/users/heavy/"
+      ]
+    },
+    {
+      "url": "/knowledge/device-limits/",
+      "parent": "/knowledge/",
+      "related": [
+        "/knowledge/privacy/",
+        "/users/work/",
+        "/plans/"
+      ]
+    },
+    {
+      "url": "/knowledge/privacy/",
+      "parent": "/knowledge/",
+      "related": [
+        "/knowledge/refund/",
+        "/knowledge/device-limits/",
+        "/privacy/"
+      ]
+    },
+    {
+      "url": "/users/video/",
+      "parent": "/users/",
+      "related": [
+        "/knowledge/traffic/",
+        "/reviews/peak-hours/",
+        "/budget/20-50/"
+      ]
+    },
+    {
+      "url": "/users/work/",
+      "parent": "/users/",
+      "related": [
+        "/reviews/latency/",
+        "/plans/annual/",
+        "/knowledge/device-limits/"
+      ]
+    },
+    {
+      "url": "/users/everyday/",
+      "parent": "/users/",
+      "related": [
+        "/budget/10-20/",
+        "/knowledge/traffic/",
+        "/beginners/"
+      ]
+    },
+    {
+      "url": "/articles/",
+      "parent": "/",
+      "related": [
+        "/research/",
+        "/guide/",
+        "/knowledge/"
+      ]
+    },
+    {
+      "url": "/tools/",
+      "parent": "/",
+      "related": [
+        "/calculator/",
+        "/budget/",
+        "/plans/",
+        "/brands/",
+        "/knowledge/discounts/",
+        "/knowledge/traffic/",
+        "/guide/",
+        "/reviews/",
+        "/methodology/",
+        "/price-archive/"
+      ]
+    },
+    {
+      "url": "/data-sources/",
+      "parent": "/",
+      "related": [
+        "/methodology/",
+        "/reviews/",
+        "/disclosure/",
+        "/contact/"
+      ]
+    },
+    {
+      "url": "/price-archive/",
+      "parent": "/",
+      "related": [
+        "/pricing/",
+        "/data-sources/"
+      ]
+    },
+    {
+      "url": "/about/",
+      "parent": "/",
+      "related": [
+        "/methodology/",
+        "/disclosure/",
+        "/data-sources/",
+        "/contact/"
+      ]
+    },
+    {
+      "url": "/contact/",
+      "parent": "/",
+      "related": [
+        "/data-sources/",
+        "/about/"
+      ]
+    },
+    {
+      "url": "/disclosure/",
+      "parent": "/",
+      "related": [
+        "/methodology/",
+        "/about/"
+      ]
+    },
+    {
+      "url": "/privacy/",
+      "parent": "/",
+      "related": [
+        "/knowledge/privacy/",
+        "/about/"
+      ]
+    },
+    {
+      "url": "/brands/lingdongyun/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/muguang/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/weifeng/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/flycat/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/dalaoyun/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/flyv/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/wavenet/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/yinxingren/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/laddercloud/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/wuyou/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/firefly/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/globalcloud/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/lingmao/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/flashleap/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/kuajie/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/sogo/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/rabbit/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/u1s1/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/lightspeed/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/brands/stardream/",
+      "parent": "/brands/",
+      "related": [
+        "/brands/",
+        "/pricing/",
+        "/reviews/",
+        "/knowledge/discounts/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/articles/annual-plan-break-even/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/plans/annual/",
+        "/calculator/",
+        "/knowledge/refund/"
+      ]
+    },
+    {
+      "url": "/articles/cost-per-gb-calculation/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/calculator/",
+        "/knowledge/traffic-rules/",
+        "/plans/non-expiring/",
+        "/knowledge/discounts/"
+      ]
+    },
+    {
+      "url": "/articles/first-purchase-checklist/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/beginners/",
+        "/knowledge/traffic-rules/",
+        "/knowledge/device-limits/",
+        "/knowledge/refund/",
+        "/knowledge/discounts/"
+      ]
+    },
+    {
+      "url": "/articles/how-to-read-plan-price-table/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/pricing/",
+        "/plans/",
+        "/calculator/",
+        "/plans/annual/"
+      ]
+    },
+    {
+      "url": "/articles/monthly-equivalent-vs-actual-payment/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/budget/",
+        "/budget/under-10/",
+        "/plans/annual/",
+        "/knowledge/refund/"
+      ]
+    },
+    {
+      "url": "/articles/non-expiring-vs-permanent-plans/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/plans/non-expiring/",
+        "/knowledge/device-limits/",
+        "/knowledge/refund/",
+        "/users/light/"
+      ]
+    },
+    {
+      "url": "/articles/promo-code-not-always-lowest-price/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/knowledge/discounts/",
+        "/plans/annual/",
+        "/calculator/",
+        "/disclosure/"
+      ]
+    },
+    {
+      "url": "/articles/single-speed-test-limitations/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/reviews/",
+        "/reviews/latency/",
+        "/reviews/peak-hours/",
+        "/methodology/"
+      ]
+    },
+    {
+      "url": "/articles/traffic-utilization-and-value/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/plans/",
+        "/calculator/",
+        "/knowledge/traffic/",
+        "/users/heavy/"
+      ]
+    },
+    {
+      "url": "/articles/unused-traffic-waste/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/calculator/",
+        "/knowledge/traffic/",
+        "/knowledge/traffic-rules/",
+        "/users/light/"
+      ]
+    },
+    {
+      "url": "/articles/validity-vs-traffic-reset/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/knowledge/traffic-rules/",
+        "/plans/annual/",
+        "/plans/non-expiring/",
+        "/knowledge/refund/"
+      ]
+    },
+    {
+      "url": "/articles/why-cheapest-is-not-best-value/",
+      "parent": "/articles/",
+      "related": [
+        "/articles/",
+        "/calculator/",
+        "/knowledge/traffic/",
+        "/plans/",
+        "/methodology/"
+      ]
+    }
+  ]
+}

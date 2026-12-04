@@ -1,0 +1,139 @@
+---
+// /contact/ 联系与纠错：纠错渠道的现状（尚未开通在线表单或公开邮箱）、提交更正需要准备的信息、
+// 适合反馈的问题、更正的处理方式，以及本站不处理的售后事项（附各品牌资料写明的客服渠道，原文照录）。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { brands, benchmarks, discounts, stats, DATA_DATE } from '../../lib/data.ts';
+
+const codesNoRate = discounts.filter((d) => d.rate == null).length;
+const pendingTests = benchmarks.filter((t) => t.pending).length;
+const exampleBrand = brands[0];
+
+// 售后联系方式：品牌资料原文，按品牌名称排列（不是编辑推荐顺序，也不是名次）
+const supportRows = [...brands]
+  .sort((a, b) => a.display.localeCompare(b.display, 'zh-Hans-CN'))
+  .map((b) => ({ b, channel: b.support['客服渠道'] ?? null, hours: b.support['客服时间'] ?? null }));
+const noChannel = supportRows.filter((r) => r.channel == null).length;
+const noHours = supportRows.filter((r) => r.hours == null).length;
+// 资料中提醒“只通过品牌网站注册购买”的品牌数
+const buyDirectWarned = brands.filter((b) => /只通过官网/.test(b.support['防骗提醒'] ?? '')).length;
+
+const fields: { item: string; what: string }[] = [
+  { item: '品牌名称', what: `涉及哪一家品牌。本站收录 ${stats.brands} 家，名称以品牌资料页的标题为准。` },
+  { item: '页面地址', what: `出错内容所在页面的完整地址，例如某个品牌资料页 ${exampleBrand.url}；同一处错误出现在多个页面时，写一个即可。` },
+  { item: '有误的内容', what: '页面上的原文，例如某档套餐的价格、流量、付款周期，或优惠码的适用范围。' },
+  { item: '正确的内容', what: '你认为应当改成的数值或表述。' },
+  { item: '依据', what: '品牌套餐页或结算页的截图、品牌公告、服务条款的位置。截图请先遮去账号、邮箱、订单号等个人信息。' },
+  { item: '看到的日期', what: `你看到品牌现行信息的日期。本站当前数据日期为 ${DATA_DATE}，日期有助于判断这是资料错误，还是之后发生的变动。` },
+];
+
+const topics: { title: string; text: string }[] = [
+  { title: '价格与套餐', text: `本站的 ${stats.offers} 条报价都对应品牌资料中的某一行。品牌调价、增删档位、改动流量额度或付款周期，都属于需要更正的情况。` },
+  { title: '优惠码条件', text: `${stats.discounts} 个优惠码的折扣幅度、适用套餐和使用限制。其中 ${codesNoRate} 个资料没有写明折扣幅度，如果品牌公开写明了，欢迎补充出处。` },
+  { title: '实测记录的标注', text: `${benchmarks.length} 条实测记录${pendingTests > 0 ? `（含 ${pendingTests} 条待补）` : ''}的日期、时段、来源类型或地区标注如有错误，请指出具体是哪一条。` },
+  { title: '计算与表述', text: '每 GB 成本、折合月费、年付回本月数等计算结果，或页面中容易引起误解的说法。' },
+  { title: '链接与显示', text: '失效的站内链接，或在手机等窄屏上显示不完整的表格、按钮。' },
+];
+
+const steps: { title: string; text: string }[] = [
+  { title: '核对依据', text: '对照品牌当前公开的套餐页、结算页或条款。无法核对出处的说法，暂不据此修改。' },
+  { title: '更新资料', text: '修改对应品牌的资料文件并重新导入；含义无法确定的内容保留原文，列入人工核对清单，不猜测填写。' },
+  { title: '重新生成页面', text: '引用这项数据的表格、榜单、计算工具和评分同时更新，页头的数据日期随之改变。' },
+  { title: '保留历史', text: '价格档案只追加新的快照，已有快照不回填、不改写，因此更正前后的价格都可以查到。' },
+];
+---
+<Base path="/contact/" showDataDate={false}>
+  <p slot="lead">
+    本页说明怎样向本站反映价格、套餐或实测资料中的错误，以及哪些问题需要直接联系品牌处理。本站不代售套餐，也不处理各品牌的订单、退款与账号等售后问题。
+  </p>
+
+  <Section title="纠错渠道的现状" id="status">
+    <div class="callout callout-warn" role="note">
+      <p><strong>目前还没有开通在线表单，也没有公布收件邮箱。</strong>纠错渠道由站长开通后，会公布在本页的这个位置。在此之前，可以先按下文整理好需要提交的信息。</p>
+    </div>
+    <div class="prose mt-6">
+      <p>
+        之所以先把要求写清楚，是因为一条可以直接核对的更正，比笼统的“价格不对”更容易处理：本站的每个数字都来自某一份品牌资料里的某一行，只要知道是哪家品牌、哪个页面、哪个数字，以及品牌现在公开写的是什么，就能找到出处并修正。
+      </p>
+      <p>
+        还有一点需要说明：本站不会以任何方式向读者索要账号、密码或付款信息，提交更正时也用不到这些内容。如果有人以本站名义私下联系你、要求提供这类信息，请不要理会。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="提交更正时请准备的信息" id="what-to-send" desc={`前 ${fields.length - 1} 项是核对所必需的，最后一项能帮助判断变动发生的时间。`}>
+    <table class="dtable">
+      <caption>纠错信息清单</caption>
+      <thead>
+        <tr><th scope="col">项目</th><th scope="col">说明</th></tr>
+      </thead>
+      <tbody>
+        {fields.map((f) => (
+          <tr>
+            <td class="lead md:whitespace-nowrap" data-label="项目">{f.item}</td>
+            <td data-label="说明" class="max-md:text-left">{f.what}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Section>
+
+  <Section title="哪些问题适合反馈" id="topics">
+    <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {topics.map((t) => (
+        <li class="card card-tight min-w-0">
+          <h3 class="!text-[18px] mb-1">{t.title}</h3>
+          <p class="small">{t.text}</p>
+        </li>
+      ))}
+    </ul>
+    <div class="prose mt-6">
+      <p>
+        对评分或榜单有不同看法时，需要先区分两种情况。如果是某一家的输入数据错了，比如入门月付价已经调整，这属于资料错误，按上面的方式指出即可，分数会随资料自动重算。如果认为评分规则本身不合理，也可以说明理由；但评分和数据榜单按公开的公式计算，不会因为品牌方或读者的要求单独调整某一家的分数。公式与锚点见 <a href="/methodology/">评估标准</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="更正如何处理" id="process">
+    <ol class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      {steps.map((s, i) => (
+        <li class="card card-tight flex flex-col gap-1 min-w-0">
+          <span class="tag tag-emerald num self-start">{i + 1}</span>
+          <strong class="text-navy">{s.title}</strong>
+          <span class="small">{s.text}</span>
+        </li>
+      ))}
+    </ol>
+    <div class="prose mt-6">
+      <p>
+        本站不承诺固定的处理时限。核实需要对照品牌公开的页面，有些条款还要等品牌方给出书面说明，所以在页面更新之前，请始终以品牌结算页显示的金额和条款为准。数据的整体来源、导入方式和目前列入人工核对的条目，见 <a href="/data-sources/">数据来源与更新记录</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="售后问题请联系品牌" id="after-sales" desc="下表为各品牌资料中写明的客服渠道与客服时间，原文照录，按品牌名称排列，不分先后。">
+    <div class="prose mb-6">
+      <p>
+        本站不经手订单，也看不到任何账号信息，所以无法处理退款、续费、流量扣减、连接故障这类问题，它们只能由品牌客服处理。{buyDirectWarned > 0 && `资料里有 ${buyDirectWarned} 家品牌提醒只通过品牌自己的网站注册购买、价格与优惠以结算页为准；`}联系客服时，也请从品牌网站或用户面板里公布的渠道进入，不要相信主动私信你的“客服”。
+      </p>
+      <p>
+        {noChannel > 0 ? `有 ${noChannel} 家品牌的资料没有写明客服渠道${noHours > 0 ? `，${noHours} 家没有写明客服时间` : ''}，表中标为“资料未注明”，可在对应的品牌资料页查看购买流程等其他说明。` : '各品牌资料都写明了客服渠道。'}退款条款的分类与比较见 <a href="/knowledge/refund/">退款与风险</a>，账户与付款安全的注意事项见 <a href="/knowledge/privacy/">隐私与安全知识</a>。
+      </p>
+    </div>
+    <table class="dtable">
+      <caption>各品牌资料写明的客服渠道 · 按品牌名称排列 · 资料日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col">客服渠道</th><th scope="col">客服时间</th></tr>
+      </thead>
+      <tbody>
+        {supportRows.map((r) => (
+          <tr data-brand={r.b.id}>
+            <td class="lead" data-label="品牌"><a href={r.b.url}>{r.b.display}</a></td>
+            <td data-label="客服渠道" class="small max-md:text-left">{r.channel ?? <span class="muted">资料未注明</span>}</td>
+            <td data-label="客服时间" class="small max-md:text-left">{r.hours ?? <span class="muted">资料未注明</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Section>
+</Base>

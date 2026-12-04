@@ -1,0 +1,154 @@
+---
+// /articles/ 原创文章列表：按分类列出已发布文章（frontmatter draft=false 且已在注册表登记）。
+// 候选清单（seo-planning/ARTICLE-REGISTRY.json，源自 scripts/seo-source.mjs 的 ARTICLE_CANDIDATES）只显示各分类数量，
+// 未发布的题目没有页面，这里不列标题、不放链接。文章数量变化时页面自动适应。
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { SITE, hasPage } from '../../lib/site.ts';
+import articleRegistry from '../../../seo-planning/ARTICLE-REGISTRY.json';
+
+interface Candidate {
+  articleId: number;
+  category: string;
+}
+const candidates = (articleRegistry as { articles: Candidate[] }).articles;
+const totalCandidates = candidates.length;
+
+const posts = (await getCollection('articles', ({ data }) => !data.draft))
+  .filter((p) => hasPage(`/articles/${p.id}/`))
+  .sort((a, b) => a.data.articleId - b.data.articleId);
+const publishedIds = new Set(posts.map((p) => p.data.articleId));
+
+// 分类顺序：候选清单中首次出现的顺序；frontmatter 中出现的新分类排在最后。锚点编号与文章页的分类链接一致。
+const registryCats = [...new Set(candidates.map((c) => c.category))];
+const extraCats = [...new Set(posts.map((p) => p.data.category))].filter((c) => !registryCats.includes(c));
+const allCats = [...registryCats, ...extraCats];
+const catId = (cat: string) => `cat-${allCats.indexOf(cat) + 1}`;
+
+const CAT_NOTE: Record<string, string> = {
+  '2027年度消费研究': '以年度为单位的消费观察，需要多期价格快照和资料更新记录来支撑。',
+  '性价比深度研究': '价格、流量与实际用量之间的关系，回答怎样才算把钱花得值。',
+  '套餐价格研究': '付款周期、优惠与续费等价格口径的比较方法。',
+  '新手消费指南': '首次购买前需要读懂的概念、价格表与核对项目。',
+  '不同预算消费研究': '按年度或每月预算规划套餐的思路与取舍。',
+  '流量成本与购买周期': '每GB成本、流量浪费与付款周期的计算方法。',
+  '网络质量与价格研究': '实测记录的读法，以及一次测试能说明什么、不能说明什么。',
+  '品牌深度消费研究': '单个品牌在资料页之外的长期消费分析。',
+  '消费避坑与服务知识': '宣传用语、优惠码与服务条款里的常见误区。',
+};
+
+const groups = allCats
+  .map((cat) => ({ cat, id: catId(cat), items: posts.filter((p) => p.data.category === cat) }))
+  .filter((g) => g.items.length > 0);
+
+const planRows = registryCats.map((cat) => {
+  const ids = candidates.filter((c) => c.category === cat).map((c) => c.articleId);
+  return { cat, planned: ids.length, published: ids.filter((id) => publishedIds.has(id)).length };
+});
+const publishedInPlan = planRows.reduce((sum, r) => sum + r.published, 0);
+const updatedOf = (p: (typeof posts)[number]) => p.data.updatedDate ?? p.data.publishDate;
+const latestUpdate = posts.map(updatedOf).sort().at(-1) ?? null;
+
+const itemList = {
+  '@context': 'https://schema.org',
+  '@type': 'ItemList',
+  name: '原创消费研究文章',
+  numberOfItems: posts.length,
+  itemListElement: posts.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: p.data.h1, url: `${SITE.url}/articles/${p.id}/` })),
+};
+---
+<Base path="/articles/" showDataDate={false} schema={posts.length > 0 ? [itemList] : []}>
+  <p slot="lead">
+    {posts.length > 0
+      ? `这里列出本站已发布的 ${posts.length} 篇原创文章，分属 ${groups.length} 个主题。每篇只回答一个消费问题，写清公式、口径和容易算错的地方；文中的计算示例使用标明为假设的数字，已收录品牌的真实价格与实测记录由各数据页提供。`
+      : '原创文章正在撰写，发布后会按主题列在这里。在此之前，价格、套餐与实测资料可以直接在各数据页查看。'}
+    {latestUpdate && <span class="block xs muted mt-2">最近一次文章更新：<time datetime={latestUpdate}>{latestUpdate}</time></span>}
+  </p>
+
+  {groups.length > 1 && (
+    <nav class="wrap mt-6" aria-label="文章主题">
+      <ul class="chips">
+        {groups.map((g) => (
+          <li>
+            <a href={`#${g.id}`} class="chip inline-flex min-h-[44px] items-center no-underline hover:no-underline">
+              {g.cat}<span class="ml-1 text-muted">（{g.items.length}）</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )}
+
+  {groups.length === 0 && (
+    <Section title="已发布文章" id="list">
+      <p class="result-empty">目前还没有已发布的文章。价格资料见 <a href="/pricing/">价格对比</a>，计算工具见 <a href="/calculator/">成本计算器</a>。</p>
+    </Section>
+  )}
+
+  {groups.map((g) => (
+    <Section title={g.cat} id={g.id} desc={CAT_NOTE[g.cat]}>
+      <ul class="grid gap-4 md:grid-cols-2">
+        {g.items.map((p) => (
+          <li class="card min-w-0 flex flex-col gap-2">
+            <h3 class="!text-[18px]"><a href={`/articles/${p.id}/`} class="text-navy">{p.data.h1}</a></h3>
+            <p class="small">{p.data.description}</p>
+            <p class="xs muted mt-auto pt-1">
+              发布 <time datetime={p.data.publishDate}>{p.data.publishDate}</time>
+              <span aria-hidden="true"> · </span>
+              更新 <time datetime={updatedOf(p)}>{updatedOf(p)}</time>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  ))}
+
+  <Section title="这些文章怎样写成" id="editorial">
+    <div class="prose">
+      <h3>一篇只回答一个问题</h3>
+      <p>
+        选题来自比较套餐时反复遇到的疑问：标价最低的为什么不一定划算，年付要用几个月才回本，每GB成本怎样算才不出错。每篇只处理其中一个问题：讲清概念和口径，用分步计算或核对步骤演示，指出容易出错的地方，最后用要点回顾收尾。相近的题目在动笔前先分好工，例如“使用率怎样改变不同套餐之间的高低”和“单个套餐里没用完的流量值多少钱”拆成两篇，互相链接，但不重复使用同一个例子。
+      </p>
+      <h3>示例用假设数字，真实数字看数据页</h3>
+      <p>
+        文章不会随价格资料更新而重新计算，所以文中的计算示例一律使用标明为假设的数字，并尽量写出每一步算式，方便换成自己的价格和用量重算一遍。需要真实数字时，请看由资料直接生成、注明数据日期的页面：各品牌入门价与价格区间在 <a href="/pricing/">价格对比</a>，档位与周期的差异在 <a href="/plans/">套餐比较</a>，按预算筛选在 <a href="/budget/">预算规划</a>，自定义计算用 <a href="/calculator/">成本计算器</a>。
+      </p>
+      <h3>讲判断方法，品牌资料另有归处</h3>
+      <p>
+        文章讨论的是口径和判断方法。某个品牌的完整价格表、条款原文与实测记录，集中在 <a href="/brands/">品牌资料库</a> 的各品牌页；原创研究页面直接用站内价格与实测数据做统计，文章负责把这些统计背后的概念讲透。本站与所收录品牌之间的推广关系，见 <a href="/disclosure/">利益披露</a>。
+      </p>
+      <h3>日期与更正</h3>
+      <p>
+        每篇文章都标注发布日期和最近更新日期，更新日期只在内容确有修改时才变动。发现计算或表述有误，可以按 <a href="/contact/">联系与纠错</a> 页列出的项目整理文章标题、段落位置和依据；纠错渠道目前尚未开通，开通后会公布在该页。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="选题计划与发布进度" id="plan" desc="候选题目是写作计划，不是要凑满的发布数量；资料不足的题目保持候选状态。">
+    <table class="dtable">
+      <caption>各主题的候选题目数与已发布篇数 · 候选清单共 {totalCandidates} 个题目，分为 {registryCats.length} 个主题</caption>
+      <thead>
+        <tr>
+          <th scope="col">主题</th>
+          <th scope="col" class="n">候选题目</th>
+          <th scope="col" class="n">已发布</th>
+        </tr>
+      </thead>
+      <tbody>
+        {planRows.map((r) => (
+          <tr>
+            <td class="lead" data-label="主题">{r.published > 0 ? <a href={`#${catId(r.cat)}`}>{r.cat}</a> : r.cat}</td>
+            <td class="n" data-label="候选题目">{r.planned} 个</td>
+            <td class="n" data-label="已发布">{r.published > 0 ? `${r.published} 篇` : <span class="muted">暂无</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {totalCandidates} 个候选题目中，目前已发布 {publishedInPlan} 篇。一个题目只有在资料足够、并且能写出与现有页面不重复的分析时才会动笔：有的题目要等两期以上的价格快照才能讨论价格变化，有的需要多个品牌在同一时段、同一网络条件下的实测才能比较网络表现，还有的要等品牌资料补充续费、升级等条款。资料不具备时，题目保持候选状态，不建页面，也不进入站点地图，所以上表“暂无”的主题在本页不会出现文章链接。
+      </p>
+    </div>
+  </Section>
+</Base>

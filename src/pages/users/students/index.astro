@@ -1,0 +1,284 @@
+---
+// /users/students/ 学生用户：学期与寒暑假的流量估算、一年三种付法的花费、宿舍多设备、能覆盖学期用量的年付小包。
+// 年付小包的完整清单在 /plans/annual/（/budget/under-10/ 只列其中折合月费低于 10 元的）；本页只按“每月流量够不够学期用”筛出候选，不重复整表。
+// 学期 / 假期的时长假设与 /users/ 总览页一致，修改时需同步。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, plans, offers, regularOffers, summaries, brandFacts, getBrand, discountOf, DATA_DATE, type OfferRow } from '../../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, breakEvenMonths, estimateMonthlyGB, fmtCNY, fmtGB, round } from '../../../lib/pricing.ts';
+
+type Hours = Record<string, number>;
+const names = (xs: string[]) => xs.join('、');
+// 品牌名后紧接中文时，以英文或数字结尾的名称留一个空格，其余直接相连
+const sp = (s: string) => (/[A-Za-z0-9]$/.test(s) ? `${s} ` : s);
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const describe = (h: Hours) => USAGE_RATES.filter((r) => (h[r.key] ?? 0) > 0).map((r) => `${r.label.replace(/\s*\/\s*/g, '/')} ${h[r.key]} 小时`).join('、');
+
+// ---------- 用量假设（每天小时数） ----------
+const SEMESTER: Hours = { web: 2, music: 1, short: 0.5, v720: 1 };
+const HOLIDAY: Hours = { web: 3, music: 1, short: 1, v1080: 1.5 };
+const HOLIDAY_720: Hours = { web: 3, music: 1, short: 1, v720: 1.5 }; // 假期时长不变，只把视频降到 720p
+const SEMESTER_MONTHS = 9;
+const HOLIDAY_MONTHS = 3;
+const YEAR_MONTHS = SEMESTER_MONTHS + HOLIDAY_MONTHS;
+const MONTH_DAYS = 30;
+const scenarios = [
+  { label: '学期中', note: '白天上课，晚上回宿舍用', hours: SEMESTER },
+  { label: '寒暑假', note: '时间充裕，视频看得更久、更清晰', hours: HOLIDAY },
+  { label: '寒暑假（视频降到 720p）', note: '时长不变，只调清晰度', hours: HOLIDAY_720 },
+].map((s) => ({ ...s, gb: estimateMonthlyGB(s.hours, 0, MONTH_DAYS) }));
+const semesterGB = scenarios[0].gb;
+const holidayGB = scenarios[1].gb;
+const holiday720GB = scenarios[2].gb;
+const yearGB = semesterGB * SEMESTER_MONTHS + holidayGB * HOLIDAY_MONTHS;
+
+// ---------- 三种付法各自口径下实付最低的一个 ----------
+const byPriceThenGB = (a: OfferRow, b: OfferRow) => a.price - b.price || (b.monthlyGB ?? 0) - (a.monthlyGB ?? 0);
+const small = regularOffers.filter((o) => o.type === 'annual-small' && o.cycle === 'annual' && o.monthlyGB != null).sort(byPriceThenGB);
+const monthly = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null).sort(byPriceThenGB);
+const entryAnnual = summaries
+  .map((s) => {
+    const e = s.entry;
+    return e ? regularOffers.find((o) => o.planId === e.planId && o.cycle === 'annual') ?? null : null;
+  })
+  .filter((o): o is OfferRow => o != null && o.monthlyGB != null)
+  .sort(byPriceThenGB);
+if (small.length === 0 || monthly.length === 0 || entryAnnual.length === 0) throw new Error('/users/students/: 缺少年付小包、月付或入门档年付数据');
+
+const planA = small[0];
+const planB = monthly[0];
+const planC = entryAnnual[0];
+const strategies = [
+  { name: '年付小包', how: '只按年销售的小流量套餐，取实付最低的一个', o: planA, upfront: planA.price, year: planA.price },
+  { name: '入门档每月续费', how: `取月付金额最低的常规档，连续买 ${YEAR_MONTHS} 次`, o: planB, upfront: planB.price, year: planB.price * YEAR_MONTHS },
+  { name: '入门档年付', how: '各品牌月付最低的常规档里，取年付价最低的一个', o: planC, upfront: planC.price, year: planC.price },
+].map((s) => {
+  const gb = s.o.monthlyGB as number;
+  return { ...s, gb, coversSemester: gb >= semesterGB, coversHoliday: gb >= holidayGB };
+});
+const sameBrand = new Set(strategies.map((s) => s.o.brandId)).size === 1;
+
+// 全部品牌在三种口径下的区间
+const smallPrices = small.map((o) => o.price);
+const entryMonthlyYear = summaries.map((s) => s.entry?.price).filter((v): v is number => v != null).map((v) => v * YEAR_MONTHS);
+const entryAnnualPrices = entryAnnual.map((o) => o.price);
+
+// 年付小包与学期用量
+const smallFit = small.filter((o) => (o.monthlyGB as number) >= semesterGB);
+const smallFitCheapest = smallFit[0] ?? null;
+const maxSmallGB = maxOf(small.map((o) => o.monthlyGB as number));
+const minSmallGB = minOf(small.map((o) => o.monthlyGB as number));
+const planABelowSemester = (planA.monthlyGB as number) < semesterGB;
+const smallBelowHoliday = maxSmallGB < holidayGB;
+const smallFit720 = small.filter((o) => (o.monthlyGB as number) >= holiday720GB).length; // 假期把视频降到 720p 后够用的小包数
+
+// 入门档：月付与年付是同一档时的回本月数
+const planCMonthly = regularOffers.find((o) => o.planId === planC.planId && o.cycle === 'monthly') ?? null;
+const evenC = planCMonthly ? breakEvenMonths(planCMonthly.price, planC.price) : null;
+const semesterOnlyCost = planCMonthly ? planCMonthly.price * SEMESTER_MONTHS : null;
+const semesterOnlyDiff = semesterOnlyCost != null ? planC.price - semesterOnlyCost : null; // 正数：只在校月份按月买更省
+
+// 假期用量：月付里能覆盖的最低价
+const monthlyHoliday = monthly.find((o) => (o.monthlyGB as number) >= holidayGB) ?? null;
+
+// 预付金额相当于多少个月的最低月付
+const inMonths = (amount: number) => round(amount / planB.price, 1);
+
+// ---------- 候选清单：每月流量不低于学期估算的年付小包，按实付从低到高，取前若干个（同价的一并列出） ----------
+const SHORTLIST_SIZE = 8;
+const cutPrice = smallFit.length ? smallFit[Math.min(SHORTLIST_SIZE, smallFit.length) - 1].price : null;
+const shortlist = cutPrice != null ? smallFit.filter((o) => o.price <= cutPrice) : [];
+// 名称里带“学生”的套餐：按套餐计数（一个套餐可能有多个付款周期），价格取自它的全部报价
+const studentPlans = plans
+  .filter((p) => p.name.includes('学生'))
+  .map((p) => ({ p, brand: getBrand(p.brandId), os: offers.filter((o) => o.planId === p.id) }))
+  .filter((x) => x.os.length > 0);
+const studentPlanText = studentPlans
+  .map((x) => `${x.brand.display}「${x.p.name}」，${x.p.trafficPeriod === 'month' ? '每月' : '共'} ${fmtGB(x.p.trafficGB)}，${x.os.map((o) => `${o.cycleLabel} ${fmtCNY(o.price)}`).join('、')}`)
+  .join('；');
+const smallCodeNo = small.filter((o) => o.discount === 'no').length;
+const smallCodeUnknown = small.filter((o) => o.discount === 'unknown').length;
+// 资料写明可以用码的小包：列出用码后价格与优惠码的使用限制
+const smallCodeYes = small.filter((o) => o.discount === 'yes' && o.discountedPrice != null);
+const smallCodeYesText = names(
+  smallCodeYes.map((o) => {
+    const limits = discountOf(o.brandId)?.limits;
+    return `${o.brandName}「${o.planName}」（用码后 ${fmtCNY(o.discountedPrice)}${limits ? `，限制：${limits}` : ''}）`;
+  }),
+);
+// 只统计套餐条目里单独写明的刷新方式；其余小包只有所属品牌的通用流量规则可参照
+const smallRefreshNoted = small.filter((o) => /刷新|重置/.test(o.note ?? '')).length;
+
+// ---------- 宿舍多设备 ----------
+const unlimited = brands.filter((b) => brandFacts(b).unlimitedDevices);
+const sharedStated = brands.filter((b) => /共用|共享/.test(b.devices['设备数'] ?? ''));
+const packDeviceLimited = brands.filter((b) => /限\s*\d/.test(b.devices['设备数'] ?? ''));
+const ROOMMATES = 2;
+const sharedGB = round(semesterGB * ROOMMATES, 1);
+const sharedMonthly = monthly.find((o) => (o.monthlyGB as number) >= sharedGB) ?? null;
+const sharedOverSmall = sharedGB > maxSmallGB;
+
+// 对应的两个预算页（年付小包所在的价位带、可按月付的入门档所在的价位带）
+const bandOfKey = (key: string) => {
+  const b = BUDGET_BANDS.find((x) => x.key === key);
+  if (!b) throw new Error(`/users/students/: 缺少预算档 ${key}`);
+  return b;
+};
+const bandSmall = bandOfKey('under-10');
+const bandEntry = bandOfKey('10-20');
+const smallInBand = small.filter((o) => o.band === bandSmall.key).length; // 年付小包里折合月费落在最低一档的个数（其余的在上一档）
+const monthlyInEntryBand = monthly.filter((o) => o.band === bandEntry.key).length; // 能直接按月买、月付落在 10–20 元档的套餐数
+
+// 本页目录（与下方各 Section 的 id 对应）
+const toc = [
+  { id: 'usage', label: '用量估算' },
+  { id: 'yearly-plan', label: '一年怎么付' },
+  { id: 'small-packs', label: '年付小包候选' },
+  { id: 'dorm', label: '宿舍多设备' },
+  { id: 'checklist', label: '核对与误区' },
+];
+---
+<Base path="/users/students/">
+  <p slot="lead">
+    学生选机场，预算是固定的，用法却随学期和假期变化。本页先分两段估算流量：学期中约 {round(semesterGB, 0)} GB，寒暑假约 {round(holidayGB, 0)} GB；再比较年付小包、每月续费、入门档年付这 {strategies.length} 种付法一年各花多少，并说明宿舍多设备、生活费有限时应该先看哪些条件。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={`#${t.id}`} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="学期和寒暑假各用多少流量" id="usage" desc={`按每天的使用时长估算，每月按 ${MONTH_DAYS} 天计。假设写在表里，可以对照自己的习惯调整。`}>
+    <table class="dtable">
+      <caption>学生用户的 {scenarios.length} 组用量假设 · 每小时流量取自全站统一参考值 · 估算值仅供选档参考</caption>
+      <thead>
+        <tr><th scope="col">场景</th><th scope="col">每天的使用假设</th><th scope="col" class="n">估算月流量</th></tr>
+      </thead>
+      <tbody>
+        {scenarios.map((s) => (
+          <tr>
+            <td class="lead" data-label="场景">{s.label}<span class="xs muted block font-normal">{s.note}</span></td>
+            <td data-label="每天的假设" class="small max-md:text-left">{describe(s.hours)}</td>
+            <td class="n" data-label="估算月流量">约 {s.gb} GB</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        表里是假设，不是调查数据。学期中视频按 720p、每天 {SEMESTER.v720} 小时算，一个月约 {round(semesterGB, 0)} GB；假期时间多了，视频换成 1080p、每天 {HOLIDAY.v1080} 小时，用量涨到约 {round(holidayGB, 0)} GB，是学期的 {round(holidayGB / semesterGB, 1)} 倍。差距主要来自清晰度：假期的时长不变，只把视频降回 720p，用量就回落到约 {round(holiday720GB, 0)} GB。
+      </p>
+      <p>
+        按一年 {SEMESTER_MONTHS} 个月在校、{HOLIDAY_MONTHS} 个月放假粗算，全年约 {round(yearGB, 0)} GB，平均每月 {round(yearGB / YEAR_MONTHS, 0)} GB。不过平均数帮不上忙：流量按月发放，够不够要看用得最多的那个月，而不是全年摊下来的数。时长和表里不一样的话，可以到 <a href="/knowledge/traffic/">流量需求估算</a> 用自己的数字重算。
+      </p>
+    </div>
+  </Section>
+
+  <Section title={`学生的机场预算：一年 ${strategies.length} 种付法的花费`} id="yearly-plan" desc="每行各取该口径下实付金额最低的一个套餐，金额为资料标价，未计优惠码。">
+    <table class="dtable">
+      <caption>{strategies.length} 种付法维持一年的花费 · 每行取该口径下实付最低的套餐 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">付法</th>
+          <th scope="col">对应套餐</th>
+          <th scope="col" class="n">下单时要付</th>
+          <th scope="col" class="n">一年合计</th>
+          <th scope="col" class="n">每月流量</th>
+          <th scope="col">学期用量</th>
+          <th scope="col">假期用量</th>
+        </tr>
+      </thead>
+      <tbody>
+        {strategies.map((s) => (
+          <tr data-brand={s.o.brandId}>
+            <td class="lead" data-label="付法">{s.name}<span class="xs muted block font-normal">{s.how}</span></td>
+            <td data-label="对应套餐"><span><a href={s.o.brandUrl}>{s.o.brandName}</a>「{s.o.planName}」</span></td>
+            <td class="n" data-label="下单时要付"><span class="price">{fmtCNY(s.upfront)}</span></td>
+            <td class="n" data-label="一年合计">{fmtCNY(s.year)}</td>
+            <td class="n" data-label="每月流量">{fmtGB(s.gb)}</td>
+            <td data-label="学期用量">{s.coversSemester ? <span class="tag tag-emerald">够用</span> : <span class="tag tag-warn">不够</span>}</td>
+            <td data-label="假期用量">{s.coversHoliday ? <span class="tag tag-emerald">够用</span> : <span class="tag tag-warn">不够</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="small muted mt-3">
+      “够用”指每月流量不低于上一节的估算值：学期约 {semesterGB} GB，假期约 {holidayGB} GB。
+    </p>
+    <div class="prose mt-6">
+      <p>
+        {sameBrand && `表中 ${strategies.length} 行恰好来自同一家品牌，这只说明它在这几种口径下标价都最低，不代表它更适合你。`}放到全部品牌里看，年付小包一次实付 {fmtCNY(minOf(smallPrices))}–{fmtCNY(maxOf(smallPrices))}；入门档连续月付一年要 {fmtCNY(minOf(entryMonthlyYear))}–{fmtCNY(maxOf(entryMonthlyYear))}；入门档年付是 {fmtCNY(minOf(entryAnnualPrices))}–{fmtCNY(maxOf(entryAnnualPrices))}。
+      </p>
+      <p>
+        <strong>年付小包总额最小，流量也最少。</strong>实付最低的那个每月只有 {fmtGB(planA.monthlyGB)}，{planABelowSemester ? '低于' : '不低于'}上面估的学期用量。
+        {smallFitCheapest && smallFitCheapest.offerId !== planA.offerId && `能覆盖学期用量的年付小包里，实付最低的是 ${smallFitCheapest.brandName}「${smallFitCheapest.planName}」，每月 ${fmtGB(smallFitCheapest.monthlyGB)}，一年 ${fmtCNY(smallFitCheapest.price)}。`}{smallBelowHoliday && `到了假期，所有年付小包都不够用：它们的每月流量上限是 ${fmtGB(maxSmallGB)}，够不到假期估算的 ${round(holidayGB, 0)} GB。${smallFit720 > 0 ? `把视频降到 720p（约 ${round(holiday720GB, 0)} GB）的话，${small.length} 个小包里每月流量够得上的有 ${smallFit720} 个。` : `即使把视频降到 720p（约 ${round(holiday720GB, 0)} GB），也没有一个小包够用。`}`}
+      </p>
+      {planCMonthly && evenC != null && semesterOnlyCost != null && semesterOnlyDiff != null && (
+        <p>
+          <strong>月付与年付，差在用几个月。</strong>以 {planC.brandName}「{planC.planName}」为例，月付 {fmtCNY(planCMonthly.price)}，年付 {fmtCNY(planC.price)}，年付相当于 {round(planC.price / planCMonthly.price, 1)} 个月的月付，要用满 {evenC} 个月才开始比月付省。如果寒暑假那 {HOLIDAY_MONTHS} 个月回家不用，只在校的 {SEMESTER_MONTHS} 个月按月买，全年是 {fmtCNY(semesterOnlyCost)}，{semesterOnlyDiff > 0 ? `比年付还少 ${fmtCNY(semesterOnlyDiff)}` : `比年付多 ${fmtCNY(-semesterOnlyDiff)}`}。回本月数的算法见 <a href="/articles/annual-plan-break-even/">年付回本点怎么算</a>。
+        </p>
+      )}
+      {monthlyHoliday && (
+        <p>
+          <strong>想让假期也够用，</strong>月付里能覆盖假期用量的最低价是 {monthlyHoliday.brandName}「{monthlyHoliday.planName}」，每月 {fmtGB(monthlyHoliday.monthlyGB)}、{fmtCNY(monthlyHoliday.price)}，连续 {YEAR_MONTHS} 个月合计 {fmtCNY(monthlyHoliday.price * YEAR_MONTHS)}。月付还有一个年付没有的余地：平时买小档，只在放假那几个月换大一档。
+        </p>
+      )}
+      <h3>用生活费按月付，还是一次预付</h3>
+      <p>
+        预付的折扣是实在的，但对按月领生活费的人，更要紧的是这笔钱能不能一次拿出来，拿出来之后还有没有退路。年付小包下单要付 {fmtCNY(planA.price)}，相当于 {inMonths(planA.price)} 个月的最低月付；入门档年付要 {fmtCNY(planC.price)}，相当于 {inMonths(planC.price)} 个月。钱付出去之后，如果套餐在宿舍网络下不合用，或者中途实习、毕业离校，剩下的月份通常很难折现，能不能退要看各家的 <a href="/knowledge/refund/">退款条款</a>。比较稳妥的顺序是先按月买一个月，看清实际用量和在校内的使用情况，再决定要不要换成年付。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="适合学生的机场套餐：学期够用的年付小包" id="small-packs" desc={`筛选条件：年付小包，每月流量不低于学期估算的 ${semesterGB} GB。`}>
+    <OfferTable
+      rows={shortlist}
+      cols={['brand', 'plan', 'traffic', 'price', 'perMonth', 'perGB', 'note']}
+      caption={`每月流量不低于 ${semesterGB} GB 的年付小包，按年付实付金额从低到高（同价时流量多的在前），列出前 ${shortlist.length} 个，共 ${smallFit.length} 个符合 · 数据日期 ${DATA_DATE}`}
+      empty="当前资料中没有每月流量达到学期估算值的年付小包。"
+    />
+    <div class="prose mt-6">
+      <p>
+        {small.length} 个年付小包里，每月流量够得上学期估算的有 {smallFit.length} 个，上表按实付金额列出靠前的 {shortlist.length} 个。全部 {small.length} 个按实付金额排序的清单在 <a href="/plans/annual/">年付套餐</a> 页；其中折合月费低于 {bandSmall.max} 元的 {smallInBand} 个，连同各自的刷新规则和优惠码条件，在 <a href={bandSmall.url}>{bandSmall.label}</a> 的预算页逐个列出。{monthlyInEntryBand > 0 && <>想按月买的话，月付不到 {bandEntry.max} 元的套餐有 {monthlyInEntryBand} 个，见 <a href={bandEntry.url}>{bandEntry.label}</a> 一档。</>}
+      </p>
+      <p>
+        {studentPlans.length > 0
+          ? `至于名字里就带“学生”的机场套餐，本站收录的 ${plans.length} 个套餐里${studentPlans.length === 1 ? '只有' : '有'} ${studentPlans.length} 个：${studentPlanText}。资料没有说明购买时是否需要验证学生身份，以其结算页为准。`
+          : '当前资料中没有名称带“学生”二字的套餐。'}
+        另外，{small.length} 个小包里只有 {smallRefreshNoted} 个在套餐条目里单独写明了流量的刷新方式，其余的只能参照所属品牌的通用流量规则，是否同样适用于小包、从哪一天起算，要向客服问清。优惠码方面，按资料写明的适用范围，用不上码的有 {smallCodeNo} 个，比价时按标价比即可{smallCodeYes.length > 0 && `；写明可以用码的是 ${smallCodeYesText}`}{smallCodeUnknown > 0 && `；其余 ${smallCodeUnknown} 个的资料没有写清适用范围或折扣幅度`}。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="宿舍多设备与合用" id="dorm">
+    <div class="prose">
+      <p>
+        手机、电脑、平板同时在线，对学生是常态。{unlimited.length === brands.length ? `本站收录的 ${brands.length} 家品牌，资料都写明周期套餐不限制同时在线的设备数。` : `${brands.length} 家品牌里有 ${unlimited.length} 家的资料写明周期套餐不限制同时在线的设备数。`}但不限设备不等于不限流量，几台设备用的是同一份额度。{sharedStated.length > 0 && `${sp(names(sharedStated.map((b) => b.display)))}的资料把“所有设备共用同一份流量”写在了明处。`}{packDeviceLimited.length > 0 && `${sp(names(packDeviceLimited.map((b) => b.display)))}的一次性流量包另有设备数上限，与周期套餐不同。`}
+      </p>
+      <p>
+        如果和室友合用，用量要按人数相加。{ROOMMATES} 个人都按学期用量算就是约 {round(sharedGB, 0)} GB，{sharedOverSmall ? `已经超过所有年付小包的每月流量（最多 ${fmtGB(maxSmallGB)}）` : `仍在部分年付小包的每月流量之内（最多 ${fmtGB(maxSmallGB)}）`}。
+        {sharedMonthly && `这时要看的是月付档：常规套餐里能覆盖这一用量的最低月付是 ${fmtCNY(sharedMonthly.price)}（每月 ${fmtGB(sharedMonthly.monthlyGB)}），人均 ${fmtCNY(sharedMonthly.price / ROOMMATES, 2)}。`}
+        需要提醒的是，“不限设备”说的是设备数量；是否允许与他人合用账号，资料大多没有写明，合用之前应先向客服问清，相关规则见 <a href="/knowledge/device-limits/">设备限制</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="下单前核对什么，容易踩哪些坑" id="checklist">
+    <div class="prose">
+      <h3>先核对的条件</h3>
+      <ul>
+        <li><strong>流量从哪天刷新。</strong>年付小包按月发放，当月没用完的通常不会累积，起算日要问清。</li>
+        <li><strong>不够用时怎么办。</strong>小包能否中途升档、能否单独补流量，资料大多没有写，考试周或假期前值得先问。</li>
+        <li><strong>校内网络下能不能用。</strong>校园网和宿舍宽带的环境各不相同，只有自己试过才知道，这也是先月付的理由；使用时请遵守所在地的法律法规和学校的网络管理规定。</li>
+      </ul>
+      <h3>常见误区</h3>
+      <ul>
+        <li><strong>把折合月费当成每月要付的钱。</strong>“每月几块钱”的前提是一次付清全年，区别见 <a href="/articles/monthly-equivalent-vs-actual-payment/">折合月费与实际付款</a>。</li>
+        <li><strong>只挑总额最小的那一个。</strong>年付小包的每月流量从 {fmtGB(minSmallGB)} 到 {fmtGB(maxSmallGB)} 不等，省下的几块钱可能正好让学期不够用。</li>
+      </ul>
+    </div>
+  </Section>
+</Base>

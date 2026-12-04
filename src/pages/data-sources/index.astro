@@ -1,0 +1,247 @@
+---
+// /data-sources/ 数据来源与更新记录：四类来源（data-sources.json 的 kinds）、数据日期与更新方式、品牌资料文件清单、
+// 实测记录的来源构成与核验状态、实测图片出处、导入时列入人工核对的条目（能由数据算出的都在此计算）、
+// 未经独立核验的内容与更正流程。实测读数的解读在 /reviews/，评分公式在 /methodology/，本页不重复。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { plans, discounts, benchmarks, benchmarkImages, sources, priceHistory, summaries, getBrand, benchmarkKindLabel, DATA_DATE, type Benchmark, type BenchmarkImage } from '../../lib/data.ts';
+
+const names = (xs: string[]) => xs.join('、');
+const isStr = (v: string | null | undefined): v is string => v != null && v !== '';
+const fileName = (p: string) => p.split('/').pop() ?? p;
+const spanOf = (ds: string[]) => {
+  const v = [...ds].sort();
+  if (v.length === 0) return '日期未注明';
+  return v[0] === v[v.length - 1] ? v[0] : `${v[0]} 至 ${v[v.length - 1]}`;
+};
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明');
+
+// ---------- 实测记录按来源类型 ----------
+const done = benchmarks.filter((t) => !t.pending);
+const pending = benchmarks.filter((t) => t.pending);
+const testSources = [...new Set(benchmarks.map((t) => t.sourceType))].map((key) => {
+  const all = benchmarks.filter((t) => t.sourceType === key);
+  const rs = all.filter((t) => !t.pending);
+  return {
+    key,
+    done: rs.length,
+    pending: all.length - rs.length,
+    brandN: new Set(rs.map((t) => t.brandId)).size,
+    kinds: [...new Set(rs.map((t) => benchmarkKindLabel(t)))],
+    span: spanOf(rs.flatMap((t) => [t.testDate, t.testDateEnd]).filter(isStr)),
+    verify: [...new Set(rs.map((t) => t.verificationStatus))],
+  };
+});
+const testYears = [...new Set(done.map((t) => t.testDate?.slice(0, 4)).filter(isStr))].sort();
+
+// ---------- 四类来源（顺序与说明取自 data-sources.json） ----------
+const kindRows = sources.kinds.map((k) => {
+  const ts = testSources.find((s) => s.key === k.key);
+  const count = ts
+    ? `已取得读数 ${ts.done} 条${ts.pending > 0 ? `，待补充 ${ts.pending} 条` : ''}，涉及 ${ts.brandN} 家品牌`
+    : `${sources.brandFiles.length} 份品牌资料，导入 ${plans.length} 个套餐、${discounts.length} 个优惠码`;
+  return { key: k.key, desc: k.desc, count, span: ts ? ts.span : DATA_DATE, verify: ts ? names(ts.verify) : '取自品牌资料，未逐项对照结算页' };
+});
+
+// ---------- 品牌资料文件（按文件名排列，文件编号是资料库自身的编号） ----------
+const fileRows = sources.brandFiles
+  .map((f) => ({ b: getBrand(f.brandId), file: fileName(f.file), plans: plans.filter((p) => p.brandId === f.brandId).length, tests: done.filter((t) => t.brandId === f.brandId).length, code: discounts.some((d) => d.brandId === f.brandId) }))
+  .sort((a, b) => a.file.localeCompare(b.file));
+
+// ---------- 实测图片出处 ----------
+const imgDate = (i: BenchmarkImage) => {
+  if (i.testDate) return i.testDate;
+  const t = i.testId ? benchmarks.find((x) => x.testId === i.testId) : undefined;
+  return t?.testDate ? dateOf(t) : '原图未标注日期';
+};
+const imageRows = benchmarkImages.map((i) => ({ i, brand: getBrand(i.brandId), date: imgDate(i) }));
+const credits = [...new Set(benchmarkImages.map((i) => i.credit))];
+
+// ---------- 导入时列入人工核对的条目（按类别） ----------
+const noRate = discounts.filter((d) => d.rate == null);
+const noTraffic = plans.filter((p) => p.type === 'dedicated' && p.trafficGB == null);
+const noTest = summaries.filter((s) => !s.hasBenchmark).map((s) => s.brand);
+const undatedImages = benchmarkImages.filter((i) => !i.testDate && !i.testId);
+const reviewRows: { cat: string; items: string; handling: string }[] = [
+  {
+    cat: '优惠码未注明折扣幅度',
+    items: noRate.length > 0 ? names(noRate.map((d) => `${getBrand(d.brandId).display}（${d.code}）`)) : '目前没有',
+    handling: '只展示代码与资料原文，不计算折后价，也不参与折后比较。',
+  },
+  {
+    cat: '定制套餐未写流量额度',
+    items: noTraffic.length > 0 ? names(noTraffic.map((p) => `${getBrand(p.brandId).display}「${p.name}」`)) : '目前没有',
+    handling: '保留价格与说明原文，不计算每 GB 成本，不进入任何按单价排序的列表。',
+  },
+  {
+    cat: '引用站外样本的比较说法',
+    items: '个别品牌资料在定位或优势描述中，引用了本站未收录的品牌数量做比较',
+    handling: '本站无法核对这类比较，导入时删去该部分表述，其余原文保留。',
+  },
+  {
+    cat: '暂无实测记录的品牌',
+    items: noTest.length > 0 ? names(noTest.map((b) => b.display)) : '目前没有',
+    handling: '实测相关栏目标注“暂无实测”，不用估计值或其他品牌的读数代替。',
+  },
+  {
+    cat: '待补充的实测记录',
+    items: pending.length > 0 ? names(pending.map((t) => `${getBrand(t.brandId).display} ${t.testTime ?? '时段未注明'} ${benchmarkKindLabel(t)}`)) : '目前没有',
+    handling: '资料中只有占位说明、没有读数，单独列为待补充，不计入已有记录。',
+  },
+  {
+    cat: '未标注日期的测速图',
+    // 用图注括号前的部分称呼图片：kind 只区分记录类型（如 speedtest），会把多节点汇总图误称为“单节点测速图”
+    items: undatedImages.length > 0 ? names(undatedImages.map((i) => i.caption.replace(/（.*$/, '').trim() || `${getBrand(i.brandId).display}的实测图`)) : '目前没有',
+    handling: '图注与本页的图片出处表都写明原图未标注日期，不参与任何按日期的比较。',
+  },
+];
+
+// ---------- 价格快照 ----------
+const snapshotDates = priceHistory.snapshots.map((s) => s.date);
+---
+<Base path="/data-sources/">
+  <p slot="lead">
+    本页说明站内每一类数据从哪里来：价格、套餐与优惠码取自 {sources.brandFiles.length} 份品牌资料，实测记录分为{names(testSources.map((s) => s.key))} {testSources.length} 种来源。哪些内容未经独立核验、最近一次更新在什么时候、发现错误后怎样更正，也都写在这里。
+  </p>
+
+  <Section title={`${sources.kinds.length} 类数据来源`} id="kinds" desc="每条数据都归入其中一类，页面上的实测记录会标注所属的来源类型。">
+    <table class="dtable">
+      <caption>数据来源类型、收录数量与核验状态 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">来源类型</th><th scope="col">内容</th><th scope="col">收录情况</th><th scope="col">日期</th><th scope="col">核验状态</th></tr>
+      </thead>
+      <tbody>
+        {kindRows.map((k) => (
+          <tr>
+            <td class="lead md:whitespace-nowrap" data-label="来源类型">{k.key}</td>
+            <td data-label="内容" class="small max-md:text-left">{k.desc}</td>
+            <td data-label="收录情况" class="small max-md:text-left">{k.count}</td>
+            <td data-label="日期" class="small nw">{k.span}</td>
+            <td data-label="核验状态" class="small max-md:text-left">{k.verify}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        品牌资料是站方整理的资料库文件，每家品牌一份，内容包括套餐与价格、流量规则、线路与节点、设备与客户端、优惠码、客服与退款说明，以及已有的实测记录。全站的价格表、榜单、计算工具和评分，都从这批文件导入后的数据计算得出，页面上不手写任何价格或读数。金额单位为人民币（{sources.currency}），时间按北京时间（{sources.timezone}）记录。
+      </p>
+      <p>
+        实测记录保留原始日期：已取得读数的记录分布在 {names(testYears)} 年，测试日期跨度为 {spanOf(done.flatMap((t) => [t.testDate, t.testDateEnd]).filter(isStr))}。站点以 2027 年度消费为主题，但不会把这些记录改写成 2027 年的日期，也不会把不同时段、不同来源的读数放在一起排名。每类记录能说明什么，见 <a href="/reviews/">实测档案</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="数据日期与更新方式" id="updates">
+    <div class="prose">
+      <p>
+        当前数据日期为 {DATA_DATE}，取自品牌资料库目录文件里声明的更新日期，而不是网站的构建时间，所以重新部署网站不会让日期“变新”。本站没有固定的更新周期：品牌资料出现新版本时，重新导入并生成全部页面，页头的数据日期随之改变。
+      </p>
+      <p>
+        每次导入后，价格档案追加一次快照，记录各品牌入门月付价与年付价。快照只追加、不回填、不推算；目前共有 {snapshotDates.length} 个快照（{names(snapshotDates)}）{snapshotDates.length < 2 ? '，还不足以比较价格变化，站内也因此不讨论涨跌' : ''}。快照内容见 <a href="/price-archive/">价格档案</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="品牌资料文件" id="files" desc="按资料文件名排列。文件编号是资料库自身的编号，与首页的编辑推荐顺序无关。">
+    <table class="dtable">
+      <caption>{fileRows.length} 份品牌资料文件与导入结果 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">资料文件</th><th scope="col">品牌</th><th scope="col" class="n">套餐条目</th><th scope="col">优惠码</th><th scope="col" class="n">实测记录</th></tr>
+      </thead>
+      <tbody>
+        {fileRows.map((r) => (
+          <tr data-brand={r.b.id}>
+            <td class="lead" data-label="资料文件"><code class="num">{r.file}</code></td>
+            <td data-label="品牌"><a href={r.b.url}>{r.b.display}</a></td>
+            <td class="n" data-label="套餐条目">{r.plans}</td>
+            <td data-label="优惠码">{r.code ? '有' : <span class="muted">无</span>}</td>
+            <td class="n" data-label="实测记录">{r.tests > 0 ? `${r.tests} 条` : <span class="muted">暂无</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="xs muted mt-3">套餐条目按资料逐行计数，包括周期套餐、年付小包、不限时流量包和独享定制；同一套餐的不同付款周期只算一条。实测记录只计已取得读数的记录。</p>
+  </Section>
+
+  <Section title="数据是怎样进入页面的" id="pipeline">
+    <ol class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <li class="card card-tight flex flex-col gap-1 min-w-0"><span class="tag tag-emerald self-start">整理</span><span class="small">站方把每家品牌的公开资料整理成一份文本文件，实测图片另存原图。原始文件只作备份，不直接发布。</span></li>
+      <li class="card card-tight flex flex-col gap-1 min-w-0"><span class="tag tag-emerald self-start">解析</span><span class="small">导入脚本按固定格式读取套餐、价格、优惠码与实测字段；含义无法确定的原始行不猜测填写，而是列入人工核对清单。</span></li>
+      <li class="card card-tight flex flex-col gap-1 min-w-0"><span class="tag tag-emerald self-start">校验</span><span class="small">网站构建时再次检查数据结构，例如价格必须为正数、套餐类型必须在约定范围内，结构不符合时构建直接中止。</span></li>
+      <li class="card card-tight flex flex-col gap-1 min-w-0"><span class="tag tag-emerald self-start">计算</span><span class="small">折合月费、每 GB 成本、预算区间和评分都由同一套公式算出，页面表格与浏览器里的工具结果一致。</span></li>
+    </ol>
+    <div class="prose mt-6">
+      <p>
+        处理过程中有几类改动是主动进行的，在这里一并说明：一是隐私处理，测速记录里节点出口的 ASN、机房等说明在公开前删去，站长提供的测速图也隐去了节点 IP 与 ASN；二是图片处理，实测原图压缩为网页格式发布，原图只保留在资料库中；三是删去资料里引用站外样本数量的比较说法，见下文的人工核对条目。除此之外，品牌资料中的价格、流量与条款不做改写，脚本无法识别的地方按“资料未注明”处理。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="实测图片的出处" id="images" desc={`站内共 ${benchmarkImages.length} 张实测图片，出处说明有 ${credits.length} 种，均照录如下。`}>
+    <table class="dtable">
+      <caption>实测图片与出处说明 · 日期按原图或对应实测记录标注</caption>
+      <thead>
+        <tr><th scope="col">图片</th><th scope="col">品牌</th><th scope="col">测试日期</th><th scope="col">出处说明</th></tr>
+      </thead>
+      <tbody>
+        {imageRows.map((r) => (
+          <tr data-brand={r.brand.id}>
+            <td class="lead" data-label="图片">{r.i.caption}</td>
+            <td data-label="品牌"><a href={r.brand.url}>{r.brand.display}</a></td>
+            <td data-label="测试日期" class="small max-md:text-left">{r.date}</td>
+            <td data-label="出处说明" class="small max-md:text-left">{r.i.credit}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="xs muted mt-3">部分分时段延迟图由站长提供的客户端截图经其他网站整理成图，出处按原样以文字注明，本站不与该网站互相链接。</p>
+  </Section>
+
+  <Section title="导入时列入人工核对的条目" id="review" desc="导入脚本无法确定含义、或本站无法核对的内容，按类别列出处理方式。">
+    <table class="dtable">
+      <caption>人工核对条目（按类别）· 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">类别</th><th scope="col">涉及内容</th><th scope="col">本站的处理</th></tr>
+      </thead>
+      <tbody>
+        {reviewRows.map((r) => (
+          <tr>
+            <td class="lead" data-label="类别">{r.cat}</td>
+            <td data-label="涉及内容" class="small max-md:text-left">{r.items}</td>
+            <td data-label="本站的处理" class="small max-md:text-left">{r.handling}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        这些条目的共同处理原则是“宁缺不补”：资料没写清的，页面就照实说没写清，不根据同类品牌的情况去推测。等品牌资料补充了相应内容，重新导入后，相关页面会自动换成新的数据。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="哪些内容未经独立核验" id="unverified">
+    <ul class="grid gap-3 md:grid-cols-2">
+      <li class="callout min-w-0"><strong class="text-navy">价格与条款。</strong>取自品牌资料在 {DATA_DATE} 的版本，本站没有逐项对照各品牌的结算页；下单前请以结算页为准。</li>
+      <li class="callout min-w-0"><strong class="text-navy">节点、线路与流媒体说明。</strong>节点数量、线路类型、可用的流媒体与 AI 服务名单属于品牌自己的说明，本站没有核验。</li>
+      <li class="callout min-w-0"><strong class="text-navy">站长一方的实测。</strong>站长提供的延迟面板和站长实测的单节点测速、多地区测速，都是单次记录，没有经过第三方复核。</li>
+      <li class="callout min-w-0"><strong class="text-navy">品牌方提供的实测。</strong>测速与连通性检测由品牌方给出，测试条件本站无从核实，只转录、未复测。</li>
+    </ul>
+    <p class="small muted mt-4">基于这些原因，网络稳定性与实际测速两项评分暂不出分，评分方法见 <a href="/methodology/">评估标准</a>；本站与品牌之间的推广关系见 <a href="/disclosure/">利益披露</a>。</p>
+  </Section>
+
+  <Section title="发现错误后的更正流程" id="corrections">
+    <div class="prose">
+      <ol>
+        <li><strong>提交依据。</strong>按 <a href="/contact/">联系与纠错</a> 页列出的项目整理品牌、页面地址、有误内容和出处；纠错渠道开通后会公布在该页。</li>
+        <li><strong>核对出处。</strong>对照品牌当前公开的套餐页、结算页或条款，能核对的才修改。</li>
+        <li><strong>更新资料并重新导入。</strong>修改对应品牌的资料文件，重新运行导入，人工核对清单随之更新。</li>
+        <li><strong>重新生成全站页面。</strong>所有引用该数据的表格、榜单、工具和评分同时更新，数据日期与价格档案按上文的规则变化。</li>
+      </ol>
+      <p>
+        更正不会删除历史：价格档案中已有的快照保持原样，新的价格进入下一次快照。实测记录如果被指出标注有误，例如日期或时段写错，会按原始材料改正标注；读数本身只能来自原始材料，本站不会凭推测修改。
+      </p>
+    </div>
+  </Section>
+</Base>

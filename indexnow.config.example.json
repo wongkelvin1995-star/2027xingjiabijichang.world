@@ -1,0 +1,6 @@
+{
+  "_note": "复制为 indexnow.config.json 后填写（该文件不要提交到代码仓库）。key：8–128 位字母、数字或连字符，同时新建 public/<key>.txt，内容只有这一行 key。keyLocation 可省略，省略时密钥文件须位于 https://<host>/<key>.txt。部署并确认密钥文件可以公开访问后，先运行 npm run indexnow -- --changed 演练，再加 --submit --date YYYY-MM-DD 提交。",
+  "key": "REPLACE-WITH-YOUR-32-CHAR-HEX-KEY",
+  "host": "2027xingjiabijichang.world",
+  "keyLocation": "https://2027xingjiabijichang.world/REPLACE-WITH-YOUR-32-CHAR-HEX-KEY.txt"
+}

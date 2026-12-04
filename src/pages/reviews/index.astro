@@ -1,0 +1,373 @@
+---
+// /reviews/ 实测档案总览（NetworkBenchmark 的归属页面）：全部实测记录的时间日志、来源类型、能与不能说明的范围、记录字段。
+// 数值的展开分析在三个子页：/reviews/latency/（延迟面板，品牌 × 地区）、/reviews/speed/（测速）、/reviews/peak-hours/（按时段）；
+// 本页不重复它们的明细表，只给每条记录一个“主要读数”并指向完整记录。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import Faq from '../../components/Faq.astro';
+import NetworkBenchmark from '../../components/tools/NetworkBenchmark.astro';
+import { brands, benchmarks, benchmarkImages, getBrand, sources, benchmarkKind, BENCHMARK_KIND_ORDER, BENCHMARK_KIND_LABEL, DATA_DATE, type Benchmark, type BenchmarkKind } from '../../lib/data.ts';
+import { meta } from '../../lib/site.ts';
+
+// 展示用的记录类型取自 data.ts 的全站统一口径（benchmarkKind）：数据里同为 speedtest 的记录，没有单节点读数、只有几个地区读数的单独列为“多地区测速”，
+// 免得把一次多地区的测试也叫作“单节点测速”。data-kind 属性仍用原始 kind，供查询工具筛选。
+type Kind = BenchmarkKind;
+const kindOf = benchmarkKind;
+const KIND_LABEL = BENCHMARK_KIND_LABEL;
+const KIND_ORDER = BENCHMARK_KIND_ORDER;
+const KIND_READS: Record<Kind, string> = {
+  'latency-panel': '客户端里各节点的延迟（ms）与是否响应',
+  speedtest: '单个节点的下载、上传、延迟与抖动',
+  'regional-speed': '同一次测试中几个地区节点的下载、上传、延迟与抖动',
+  'brand-speed': '各地区节点的平均速度中位数与 TLS 延迟中位数',
+  connectivity: '一组常用服务当次能否连通',
+  other: '其他类型的记录',
+};
+const KIND_PAGE: Partial<Record<Kind, string>> = { 'latency-panel': '/reviews/latency/', speedtest: '/reviews/speed/', 'regional-speed': '/reviews/speed/', 'brand-speed': '/reviews/speed/' };
+
+const names = (xs: string[]) => xs.join('、');
+const isStr = (v: string | null | undefined): v is string => v != null && v !== '';
+const isNum = (v: number | null | undefined): v is number => v != null;
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明');
+const lastDay = (t: Benchmark) => t.testDateEnd ?? t.testDate;
+const srcTag = (s: string) => (s === '品牌方提供' ? 'tag-gold' : 'tag-emerald');
+const span = (rs: Benchmark[]) => {
+  const starts = rs.map((t) => t.testDate).filter(isStr).sort();
+  const ends = rs.map(lastDay).filter(isStr).sort();
+  if (starts.length === 0 || ends.length === 0) return '日期未注明';
+  const a = starts[0];
+  const b = ends[ends.length - 1];
+  return a === b ? a : `${a} 至 ${b}`;
+};
+const range = (xs: number[], unit: string) => (Math.min(...xs) === Math.max(...xs) ? `${xs[0]} ${unit}` : `${Math.min(...xs)}–${Math.max(...xs)} ${unit}`);
+
+// ---------- 记录分组 ----------
+const done = benchmarks.filter((t) => !t.pending);
+const pending = benchmarks.filter((t) => t.pending);
+if (done.length === 0) throw new Error('/reviews/: 没有已取得读数的实测记录');
+// 时间日志：按测试日期从新到旧；日期为区间的按起始日；同一天按时间从晚到早
+const log = [...done].sort((a, b) => (b.testDate ?? '').localeCompare(a.testDate ?? '') || (b.testTime ?? '').localeCompare(a.testTime ?? '') || a.testId.localeCompare(b.testId));
+
+/** 每条记录在日志里展示的一个“主要读数”：不同类型取的数不同，互相不可比 */
+const headline = (t: Benchmark): { text: string; note: string | null } => {
+  if (t.summary?.avgMs != null) return { text: `平均延迟 ${t.summary.avgMs} ms`, note: `${t.summary.nodes ?? '—'} 个节点，当次响应率 ${t.summary.responseRate ?? '—'}%` };
+  if (t.speed) return { text: `下载 ${t.speed.downloadMbps} Mbps`, note: `${t.nodeName ?? '单个节点'}，上传 ${t.speed.uploadMbps} Mbps` };
+  const downs = t.regionSpeeds.map((r) => r.downloadMbps).filter(isNum);
+  if (downs.length > 0) return { text: `下载 ${range(downs, 'Mbps')}`, note: `${downs.length} 个地区的节点${t.isp ? `，${t.isp}` : ''}` };
+  const medians = t.regionSpeeds.map((r) => r.medianMbps).filter(isNum);
+  if (medians.length > 0) return { text: `地区中位数 ${range(medians, 'Mbps')}`, note: `${t.nodeCountTested != null ? `${t.nodeCountTested} 个节点，` : ''}${t.testLine ?? '测试线路未注明'}` };
+  const conn = t.lines.map((l) => /^(\d+)\s*\/\s*(\d+)\s*项服务可连通/.exec(l)).find((m) => m != null);
+  if (conn) return { text: `${conn[1]}/${conn[2]} 项服务可连通`, note: t.disclaimer };
+  return { text: '见完整记录', note: null };
+};
+
+const byKind = KIND_ORDER.map((k) => {
+  const rs = done.filter((t) => kindOf(t) === k);
+  return { key: k, label: KIND_LABEL[k], reads: KIND_READS[k], rs, n: rs.length, brandN: new Set(rs.map((t) => t.brandId)).size, pendingN: pending.filter((t) => kindOf(t) === k).length, span: span(rs), page: KIND_PAGE[k] ?? null };
+}).filter((g) => g.n > 0 || g.pendingN > 0);
+
+// 来源类型：顺序与说明取自 data-sources 的 kinds，只保留实测记录实际用到的
+const sourceKeys = [...new Set([...sources.kinds.map((k) => k.key), ...benchmarks.map((t) => t.sourceType)])].filter((key) => benchmarks.some((t) => t.sourceType === key));
+const bySource = sourceKeys.map((key) => {
+  const rs = done.filter((t) => t.sourceType === key);
+  return {
+    key,
+    desc: sources.kinds.find((k) => k.key === key)?.desc ?? null,
+    n: rs.length,
+    brandN: new Set(rs.map((t) => t.brandId)).size,
+    pendingN: pending.filter((t) => t.sourceType === key).length,
+    kinds: KIND_ORDER.filter((k) => rs.some((t) => kindOf(t) === k)).map((k) => KIND_LABEL[k]),
+    verify: [...new Set(rs.map((t) => t.verificationStatus))],
+  };
+});
+// 本站对三种来源的读法说明（节点数由面板记录算出）
+const panelNodes = done.filter((t) => t.kind === 'latency-panel').map((t) => t.summary?.nodes).filter(isNum);
+const SOURCE_NOTE: Record<string, string> = {
+  站长提供: `读数是客户端里显示的节点延迟，${panelNodes.length > 0 ? `一张截图覆盖 ${range(panelNodes, '个')}节点` : '一张截图覆盖一组节点'}，适合看当时有多少节点响应、各地区延迟的大致水平。它不测下载速度，截图之外的时间发生了什么也看不到。`,
+  站长实测: '每个读数对应一个节点的一次测速，记录下载、上传和延迟等数值。换一个节点、换一个时间或换一条宽带，结果都可能不同，所以它是一个样本，不是这个品牌的“速度”。',
+  品牌方提供: '提供方与结果有直接的利害关系，本站只照原样转录。其中的测速使用高带宽测试线路，读数反映的是节点带宽上限，和家庭宽带上的日常速度不是一回事。',
+};
+
+// ---------- 各品牌覆盖情况 ----------
+const coverage = brands.map((b) => {
+  const rs = done.filter((t) => t.brandId === b.id);
+  return {
+    b,
+    n: rs.length,
+    latest: rs.filter((t) => isStr(t.testDate)).sort((x, y) => (lastDay(x) ?? '').localeCompare(lastDay(y) ?? '')).map(dateOf).pop() ?? null,
+    // 排序键：最近一次测试的“日期 时间”
+    latestKey: rs.map((t) => `${lastDay(t) ?? ''} ${t.testTime ?? ''}`).sort().pop() ?? '',
+    kinds: KIND_ORDER.map((k) => ({ label: KIND_LABEL[k], n: rs.filter((t) => kindOf(t) === k).length })).filter((k) => k.n > 0),
+    pendingN: pending.filter((t) => t.brandId === b.id).length,
+  };
+});
+const covered = coverage.filter((c) => c.n > 0).sort((x, y) => y.n - x.n || y.latestKey.localeCompare(x.latestKey) || x.b.id.localeCompare(y.b.id));
+const uncovered = coverage.filter((c) => c.n === 0);
+
+// ---------- 用于正文的统计 ----------
+const panels = done.filter((t) => t.kind === 'latency-panel');
+const panelsPending = pending.filter((t) => t.kind === 'latency-panel');
+const speedtests = done.filter((t) => kindOf(t) === 'speedtest');
+const regionalTests = done.filter((t) => kindOf(t) === 'regional-speed');
+const brandSpeeds = done.filter((t) => t.kind === 'brand-speed');
+const connectivity = done.filter((t) => t.kind === 'connectivity');
+const years = [...new Set(done.map((t) => t.testDate?.slice(0, 4)).filter(isStr))].sort();
+const totalNodes = panels.reduce((n, t) => n + (t.summary?.nodes ?? 0), 0);
+const totalTimeouts = panels.reduce((n, t) => n + (t.summary?.timeouts ?? 0), 0);
+const panelSlots = new Set(panels.map((t) => t.testTime)).size;
+const maxSameKind = Math.max(...brands.flatMap((b) => KIND_ORDER.map((k) => done.filter((t) => t.brandId === b.id && kindOf(t) === k).length)));
+const ispN = done.filter((t) => t.isp != null).length;
+const locN = done.filter((t) => t.testLocation != null).length;
+const locValues = [...new Set(done.map((t) => t.testLocation).filter(isStr))];
+const exactN = done.filter((t) => t.testDate != null && t.testDateEnd == null).length;
+const rangeN = done.filter((t) => t.testDate != null && t.testDateEnd != null).length;
+const pendingNoDate = pending.filter((t) => t.testDate == null).length;
+const timezones = [...new Set(benchmarks.map((t) => t.timezone))];
+const brandLines = [...new Set(done.filter((t) => t.sourceType === '品牌方提供').map((t) => t.testLine).filter(isStr))];
+const brandSpeedSpan = span(brandSpeeds);
+const connNotes = [...new Set(connectivity.map((t) => t.disclaimer).filter(isStr))];
+// 实测图：没有具体到某一天的，分为“只有起止范围”与“原图完全没有日期”
+const imgNoDay = benchmarkImages.filter((i) => i.testDate == null);
+const imgUndated = imgNoDay.filter((i) => !benchmarks.find((t) => t.testId === i.testId)?.testDate).length;
+const imgRange = imgNoDay.length - imgUndated;
+
+// ---------- 记录字段与填写情况 ----------
+const FIELDS: { label: string; what: string; has: (t: Benchmark) => boolean }[] = [
+  { label: '测试日期', what: '具体到日；原始资料只给出起止范围的，照原样记为“某日至某日之间”', has: (t) => t.testDate != null },
+  { label: '测试时间或时段', what: `按北京时间（${timezones.join('、')}）记录；延迟面板记一个小时的时段，测速记到分钟`, has: (t) => t.testTime != null },
+  { label: '时段说明', what: '资料对该时段网络负载的描述，只有延迟面板带这一项', has: (t) => t.period != null },
+  { label: '测试地点', what: locValues.length > 0 ? `目前填写的内容只有“${names(locValues)}”` : '目前没有记录填写', has: (t) => t.testLocation != null },
+  { label: '测试网络（运营商）', what: '测试时所用宽带或移动网络的运营商', has: (t) => t.isp != null },
+  { label: '测试工具', what: '测速网站或测速机器人，以及测速服务器的位置', has: (t) => t.testTool != null },
+  { label: '测试线路', what: '品牌方测速所用的高带宽测试线路', has: (t) => t.testLine != null },
+  { label: '被测节点', what: '单节点测速记节点名称，延迟面板和品牌方测速记节点数量', has: (t) => t.nodeName != null || t.nodeCountTested != null || t.summary?.nodes != null },
+  { label: '核验状态', what: names([...new Set(done.map((t) => t.verificationStatus))].map((v) => `“${v}”`)), has: (t) => Boolean(t.verificationStatus) },
+];
+const fieldRows = FIELDS.map((f) => ({ label: f.label, what: f.what, n: done.filter(f.has).length }));
+
+// ---------- 三个专题页 ----------
+const topics = [
+  // 卡片标题用面包屑短名：专题页的 H1 带着该页的主关键词，不在本页的 H3 里重复
+  { url: '/reviews/latency/', title: meta('/reviews/latency/').crumb, text: `${panels.length} 张节点延迟面板的地区均值、最低最高值与超时节点，按品牌和地区对照，并解释客户端延迟读数量的是什么。` },
+  { url: '/reviews/speed/', title: meta('/reviews/speed/').crumb, text: `${speedtests.length} 条站长单节点测速${regionalTests.length > 0 ? `、${regionalTests.length} 条站长多地区测速` : ''}与 ${brandSpeeds.length} 条品牌方测速，分清两类来源读数的测试环境，说明 Mbps 与 MB/s 的换算。` },
+  { url: '/reviews/peak-hours/', title: meta('/reviews/peak-hours/').crumb, text: `把延迟面板按一天里的 ${panels.length + panelsPending.length} 个时段排开，说明各时段的负载特点，以及它为什么不是同一品牌的全天曲线。` },
+];
+---
+<Base path="/reviews/">
+  <p slot="lead">
+    这里是本站全部实测记录的总档案。按 {DATA_DATE} 的资料，共有 {done.length} 条已取得读数的记录，涉及 {brands.length} 家品牌中的 {covered.length} 家{pending.length > 0 && `，另有 ${pending.length} 条待补充`}。每条记录都保留自己的测试日期、时段和来源类型；本页只做归档和说明，不给品牌排名次。
+  </p>
+
+  <Section title="档案概览" id="overview" desc="按记录类型和来源类型分别计数，待补充的记录单独列出，不计入已有记录。">
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{done.length}</span><span class="stat-label">已取得读数的记录（条）</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{covered.length} / {brands.length}</span><span class="stat-label">有实测记录的品牌</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{pending.length}</span><span class="stat-label">待补充的记录（条）</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{benchmarkImages.length}</span><span class="stat-label">已整理的实测图（张）</span></div>
+    </div>
+
+    <table class="dtable mt-6">
+      <caption>按记录类型统计 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">记录类型</th><th scope="col">读数内容</th><th scope="col" class="n">已有记录</th><th scope="col" class="n">涉及品牌</th><th scope="col" class="n">待补充</th><th scope="col">测试日期范围</th><th scope="col">明细所在</th></tr>
+      </thead>
+      <tbody>
+        {byKind.map((g) => (
+          <tr>
+            <td class="lead" data-label="记录类型">{g.label}</td>
+            <td data-label="读数内容" class="small">{g.reads}</td>
+            <td class="n" data-label="已有记录">{g.n} 条</td>
+            <td class="n" data-label="涉及品牌">{g.brandN} 家</td>
+            <td class="n" data-label="待补充">{g.pendingN > 0 ? `${g.pendingN} 条` : '—'}</td>
+            <td data-label="测试日期范围"><span class="num">{g.n > 0 ? g.span : '—'}</span></td>
+            <td data-label="明细所在">
+              {g.page ? <a href={g.page}>{meta(g.page).crumb}</a> : <span>{g.rs.map((t, i) => <>{i > 0 && '、'}<a href={`${getBrand(t.brandId).url}#${t.testId}`}>{getBrand(t.brandId).display}资料页</a></>)}</span>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+
+    <table class="dtable mt-6">
+      <caption>按来源类型统计 · 来源类型由原始资料标注，本站不改写</caption>
+      <thead>
+        <tr><th scope="col">来源类型</th><th scope="col" class="n">已有记录</th><th scope="col" class="n">涉及品牌</th><th scope="col">包含的记录类型</th><th scope="col">核验状态</th></tr>
+      </thead>
+      <tbody>
+        {bySource.map((s) => (
+          <tr>
+            <td class="lead" data-label="来源类型">{s.key}</td>
+            <td class="n" data-label="已有记录">{s.n} 条{s.pendingN > 0 && <span class="xs muted block font-normal">另有 {s.pendingN} 条待补充</span>}</td>
+            <td class="n" data-label="涉及品牌">{s.brandN} 家</td>
+            <td data-label="包含的记录类型">{names(s.kinds)}</td>
+            <td data-label="核验状态" class="small">{names(s.verify)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+
+    <div class="prose mt-6">
+      <p>
+        全部记录的测试日期落在 {span(done)} 之间{years.length === 1 && `，都取得于 ${years[0]} 年`}。站点名称里的年份指的是选购年度，记录本身的日期照实保留，不会改写成更近的时间。数量上，{byKind.map((g) => `${g.label} ${g.n} 条`).join('、')}；同一个品牌可以有几种类型的记录，所以各类型的品牌数相加会超过 {covered.length} 家。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="按主题阅读" id="topics" desc="三个专题页分别展开一类记录，本页只保留索引。">
+    <ul class="grid gap-4 md:grid-cols-3">
+      {topics.map((p) => (
+        <li class="card flex flex-col gap-2 min-w-0">
+          <h3 class="min-w-0">{p.title}</h3>
+          <p class="small min-w-0">{p.text}</p>
+          <div class="mt-auto pt-2"><a class="btn btn-ghost w-full sm:w-auto" href={p.url}>进入「{meta(p.url).crumb}」</a></div>
+        </li>
+      ))}
+    </ul>
+  </Section>
+
+  <Section title="全部实测记录日志" id="log" desc="每条记录一行，只取一个主要读数；完整数值、原始说明和实测图在对应的品牌资料页。">
+    <table class="dtable">
+      <caption>已取得读数的全部实测记录 · 按测试日期从新到旧排列（日期为区间的按起始日，同一天按时间从晚到早）· 共 {log.length} 条 · 数据日期 {DATA_DATE} · 顺序只表示时间先后</caption>
+      <thead>
+        <tr><th scope="col">测试日期与时间</th><th scope="col">品牌</th><th scope="col">记录类型</th><th scope="col">来源</th><th scope="col">主要读数</th><th scope="col">完整记录</th></tr>
+      </thead>
+      <tbody>
+        {log.map((t) => {
+          const b = getBrand(t.brandId);
+          const h = headline(t);
+          return (
+            <tr data-brand={t.brandId} data-kind={t.kind}>
+              <td class="lead" data-label="测试日期与时间"><span class="num">{dateOf(t)}</span>{t.testTime && <span class="num font-normal"> {t.testTime}</span>}</td>
+              <td data-label="品牌"><a href={b.url}>{b.display}</a></td>
+              <td data-label="记录类型">{KIND_LABEL[kindOf(t)]}</td>
+              <td data-label="来源"><span class:list={['tag', srcTag(t.sourceType)]}>{t.sourceType}</span></td>
+              <td data-label="主要读数"><span><span class="num">{h.text}</span>{h.note && <span class="xs muted block">{h.note}</span>}</span></td>
+              <td data-label="完整记录"><a href={`${b.url}#${t.testId}`} aria-label={`${b.display}${KIND_LABEL[kindOf(t)]}的完整记录`}>在品牌页查看</a></td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+    <p class="small muted mt-3">
+      “主要读数”一栏每种类型取的数不同：延迟面板取有读数节点的平均延迟，单节点测速取下载速度，{regionalTests.length > 0 && '多地区测速取各地区下载读数的最低到最高，'}品牌方测速取各地区“平均速度中位数”的最小值到最大值，连通性检测取可连通的服务项数。不同类型之间不能互相比较，同一类型的记录也因日期、时段不同而不能排名。
+    </p>
+
+    {pending.length > 0 && (
+      <div class="mt-6">
+        <h3 class="mb-3">待补充的记录</h3>
+        <ul class="grid gap-3">
+          {pending.map((t) => (
+            <li class="callout callout-warn min-w-0">
+              <strong><a href={getBrand(t.brandId).url}>{getBrand(t.brandId).display}</a> · {KIND_LABEL[kindOf(t)]}</strong>
+              <span class="tag tag-warn ml-1">待补充</span>
+              <span class="block small mt-1">
+                来源类型：{t.sourceType}；时段：北京时间 {t.testTime ?? '未注明'}{t.period && `（${t.period}）`}；日期：{t.testDate ? dateOf(t) : (t.testDateNote ?? '未注明')}。该时段的实测原图尚未提供，目前没有任何读数。本站不会用估计值或其他时段的数字代替，取得原图后再录入。
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+  </Section>
+
+  <Section title="各品牌的实测覆盖" id="coverage" desc="按已取得的记录条数从多到少排列，条数相同按最近一次测试的日期与时间从新到旧。顺序与读数高低无关。">
+    <ul class="grid gap-3 grid-cols-1 xs:grid-cols-2 lg:grid-cols-4">
+      {covered.map((c) => (
+        <li class="card card-tight min-w-0">
+          <a href={c.b.url} class="font-semibold">{c.b.display}</a>
+          <p class="xs muted">共 {c.n} 条{c.latest && <> · 最近 <span class="num">{c.latest}</span></>}</p>
+          <ul class="flex flex-wrap gap-1.5 mt-2">
+            {c.kinds.map((k) => <li class="tag">{k.label} {k.n}</li>)}
+            {c.pendingN > 0 && <li class="tag tag-warn">待补充 {c.pendingN}</li>}
+          </ul>
+        </li>
+      ))}
+    </ul>
+    {uncovered.length > 0 && (
+      <div class="callout mt-4">
+        <strong>暂无任何实测记录的品牌（{uncovered.length} 家）：</strong>{uncovered.map((c, i) => <>{i > 0 && '、'}<a href={c.b.url}>{c.b.display}</a></>)}。没有记录只说明本站还没有取得这些品牌的实测资料，既不表示它们的网络表现好，也不表示差；它们的套餐与价格资料仍在各自的品牌资料页，评分中的网络两项同样没有分数。
+      </div>
+    )}
+  </Section>
+
+  <Section title="三种来源类型" id="source-types" desc="每条记录都标注来源类型。来源不同，读数的含义和可信程度也不同，阅读时应先看这一项。">
+    <ul class="grid gap-4 md:grid-cols-3">
+      {bySource.map((s) => (
+        <li class="card flex flex-col gap-2 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 class="!text-[18px]">{s.key}</h3>
+            <span class:list={['tag', srcTag(s.key)]}>{s.n} 条记录</span>
+          </div>
+          {s.desc && <p class="small min-w-0"><span class="muted">资料说明：</span>{s.desc}</p>}
+          {SOURCE_NOTE[s.key] && <p class="small min-w-0"><span class="muted">怎么读：</span>{SOURCE_NOTE[s.key]}</p>}
+          <p class="xs muted mt-auto">包含：{names(s.kinds)}</p>
+        </li>
+      ))}
+    </ul>
+    <div class="prose mt-6">
+      <p>
+        三种来源没有哪一种可以直接当作结论。站长提供和站长实测都是站长一方的自测材料，没有经过第三方复核；品牌方提供的读数由利益相关方给出，本站只转录，没有独立复测。{brandLines.length > 0 && `品牌方测速写明的测试线路是“${names(brandLines)}”，这样的线路远高于一般家庭宽带的带宽，读数应理解为节点带宽的上限。`}把三种来源的读数放在同一张表里按大小排列，得到的顺序没有意义，所以本站的评分没有使用它们，原因见 <a href="/methodology/">评估标准</a>；各类资料的取得方式见 <a href="/data-sources/">数据来源</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="这些记录能说明什么，不能说明什么" id="scope">
+    <div class="prose">
+      <p>
+        实测记录的价值在于具体：哪一天、哪个时段、测了多少个节点、读数是多少，都可以对着原图核对。它的局限也来自同一点，它只是那一刻的情况。
+      </p>
+      <h3>能说明的</h3>
+      <ul>
+        <li>在记录的日期和时段，被测节点有没有响应，延迟或速度的读数是多少。</li>
+        <li>当次有哪些节点超时或读数异常。已取得的 {panels.length} 张延迟面板一共测到 {totalNodes} 个节点，其中 {totalTimeouts} 个当次超时，超时节点的名称都照原样记在档案里，没有被平均值掩盖。</li>
+        <li>一个品牌的节点大致分布在哪些地区、每个地区有几个，以当次截图中能识别的为准。</li>
+      </ul>
+      <h3>不能说明的</h3>
+      <ul>
+        <li><strong>长期稳定性。</strong>{maxSameKind <= 1 ? '有记录的品牌，每一类记录都只有 1 条，没有任何品牌有跨越多天、覆盖多个时段的连续记录' : `同一品牌、同一类型的记录至多只有 ${maxSameKind} 条，还构不成跨越多天、覆盖多个时段的连续记录`}。一次读数里看不出波动，也就谈不上稳定与否。</li>
+        <li><strong>品牌之间的高下。</strong>{panels.length} 张延迟面板取自 {panelSlots} 个不同的时段；{brandSpeeds.length} 条品牌方测速的日期分布在 {brandSpeedSpan}。条件不同的读数，差别可能来自时段，也可能来自线路，分不开。</li>
+        <li><strong>你自己的使用体验。</strong>{done.length} 条记录里只有 {ispN} 条写明了运营商{locN > 0 && `，写了测试地点的 ${locN} 条也只标注到“${names(locValues)}”`}。所在地区、宽带和设备不同，结果就可能不同。</li>
+        <li><strong>某项服务能不能用。</strong>{connNotes.length > 0 ? `连通性检测的原始说明是“${connNotes[0]}”。` : '连通性检测只表示当次能否连上。'}流媒体和各类应用的可用情况随时会变，只能以自己当时的实测为准。</li>
+        <li><strong>没有被测到的部分。</strong>截图里没有出现的节点、资料没有注明的套餐档位，都不在记录范围内。</li>
+      </ul>
+      <p>
+        所以读这些档案比较合适的方式，是把它们当作有据可查的样本：可以用来排除明显不符合预期的情况，也可以在下单前知道该重点试哪些地区的节点，但不要把某一个数字当成对今后的承诺。决定购买之前，仍然建议先买短周期，在自己的网络上、在自己常用的时段连着用几天。为什么一次测速代表不了长期表现，见 <a href="/articles/single-speed-test-limitations/">单次测速的局限</a>；初次购买前还应核对哪些资料，见 <a href="/articles/first-purchase-checklist/">首购检查清单</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="测试时间与环境是怎么记录的" id="fields" desc="下表列出每条记录带有的字段，以及已取得读数的记录里有多少条填写了该字段。">
+    <table class="dtable">
+      <caption>实测记录的字段与填写情况 · 共 {done.length} 条已取得读数的记录 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">字段</th><th scope="col">记录的内容</th><th scope="col" class="n">已填写</th></tr>
+      </thead>
+      <tbody>
+        {fieldRows.map((f) => (
+          <tr>
+            <td class="lead" data-label="字段">{f.label}</td>
+            <td data-label="记录的内容" class="small max-md:text-left">{f.what}</td>
+            <td class="n" data-label="已填写">{f.n} / {done.length} 条</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        时间一律按北京时间记录。日期有三种情况：写明具体某一天的 {exactN} 条；只知道落在一段日期之内的 {rangeN} 条，原始资料只给了起止日期，本站不替它挑其中一天；{pending.length > 0 ? `待补充的 ${pending.length} 条${pendingNoDate > 0 ? '连日期也没有' : '尚无读数'}，因此不进入上面的日志。` : '目前没有待补充的记录。'}
+      </p>
+      <p>
+        从这张表可以直接看出档案的短板：运营商一项只有 {ispN} 条填写，测试地点{locN > 0 ? `有 ${locN} 条填写，但没有具体到省市` : '没有记录填写'}。这些正是影响读数的关键条件，缺了它们，记录之间就无法在同等条件下比较。本站的做法是照实留空，不根据经验补写。
+      </p>
+      <p>
+        实测图共 {benchmarkImages.length} 张，每张都标注图源和整理方式。其中 {imgRange} 张只有起止日期范围，{imgUndated} 张原图完全没有标注日期，页面上都会如实写明，后者不参与任何按日期的整理。原始图片只做压缩和格式转换，不修改图中的数值。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="实测记录查询工具" id="network-benchmark" desc="按品牌、地区、记录类型和来源筛选上面的全部记录。只按测试日期或品牌排列，不按读数高低排序，顺序不构成名次。">
+    <NetworkBenchmark />
+  </Section>
+
+  <Faq owner="/reviews/" />
+</Base>

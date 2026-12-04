@@ -1,0 +1,22 @@
+---
+// 主题集群内部链接：数据来自 seo-planning/INTERNAL-LINKS.json，锚文本取目标页 crumb
+import { related } from '../lib/site.ts';
+interface Props { path: string; title?: string }
+const { path, title = '相关页面' } = Astro.props;
+const items = related(path);
+---
+{items.length > 0 && (
+  <section class="wrap section" aria-labelledby="related-title">
+    <div class="section-head"><h2 id="related-title">{title}</h2></div>
+    <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {items.map((i) => (
+        <li>
+          <a href={i.url} class="card card-tight block h-full no-underline hover:no-underline hover:border-emerald">
+            <span class="font-semibold text-navy">{i.name}</span>
+            <span class="block xs muted mt-1 line-clamp-2">{i.desc}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+)}

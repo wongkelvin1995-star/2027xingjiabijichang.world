@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.astro/
+.env
+.env.*
+test-results/
+playwright-report/
+*.log
+indexnow.config.json
+
+# 不公开：原始品牌资料与未脱敏图片、内部审计报告、本地工具配置
+source-data/
+reports/
+.claude/

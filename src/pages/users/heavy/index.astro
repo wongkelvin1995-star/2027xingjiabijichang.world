@@ -1,0 +1,286 @@
+---
+// /users/heavy/ 大流量用户：以流量需求（300GB / 500GB / 1TB 以上）为入口比较月付套餐，
+// 并说明用不满时的实际成本，以及倍率、限速、重置包这些对大流量花费影响最大的条款。
+// “高价位是否值得”的讨论在 /budget/50-plus/；用量假设的下限与上限场景与 /users/ 总览页一致。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, benchmarks, regularOffers, summaryOf, DATA_DATE, type OfferRow, type Benchmark } from '../../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, effectiveCostPerGB, estimateMonthlyGB, fmtCNY, fmtGB, fmtPerGB, round } from '../../../lib/pricing.ts';
+
+type Hours = Record<string, number>;
+const names = (xs: string[]) => xs.join('、');
+// 品牌名后紧接中文时，以英文或数字结尾的名称留一个空格，其余直接相连
+const sp = (s: string) => (/[A-Za-z0-9]$/.test(s) ? `${s} ` : s);
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const describe = (h: Hours, download: number) =>
+  `${USAGE_RATES.filter((r) => (h[r.key] ?? 0) > 0).map((r) => `${r.label.replace(/\s*\/\s*/g, '/')} ${h[r.key]} 小时`).join('、')}；每月另有约 ${download} GB 下载`;
+const rateOf = (key: string) => {
+  const r = USAGE_RATES.find((x) => x.key === key);
+  if (!r) throw new Error(`/users/heavy/: USAGE_RATES 缺少 ${key}`);
+  return r;
+};
+
+// ---------- 用量假设（每天小时数 + 每月下载量） ----------
+const scenarios: { label: string; note: string; hours: Hours; download: number }[] = [
+  { label: '高清视频为主', note: '一个人用，以 1080p 追剧为主', hours: { web: 4, short: 1, v1080: 3 }, download: 30 },
+  { label: '常看 4K', note: '画质优先，另有少量下载', hours: { web: 4, short: 1, v4k: 2 }, download: 50 },
+  { label: '多人共用加下载', note: '几个人或几台设备合用一个套餐', hours: { web: 6, v1080: 3, v4k: 3 }, download: 200 },
+];
+const MONTH_DAYS = 30;
+const usage = scenarios.map((s) => ({ ...s, gb: estimateMonthlyGB(s.hours, s.download, MONTH_DAYS) }));
+const v4k = rateOf('v4k');
+const FOUR_K_HOURS = 2;
+const fourKOnlyGB = estimateMonthlyGB({ v4k: FOUR_K_HOURS }, 0, MONTH_DAYS);
+
+// ---------- 三个用量档的常规月付套餐，按每 GB 成本从低到高 ----------
+const monthly = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null && o.perGB != null);
+const byPerGB = (a: OfferRow, b: OfferRow) => (a.perGB as number) - (b.perGB as number) || a.price - b.price;
+const gbOf = (o: OfferRow) => o.monthlyGB as number;
+const TB = 1000;
+const TIER_DEFS = [
+  { id: 'tier-300', nominal: 300, min: 250, max: 400 },
+  { id: 'tier-500', nominal: 500, min: 450, max: 700 },
+  { id: 'tier-1tb', nominal: TB, min: TB, max: Infinity },
+];
+// 按每 GB 成本排在前一半的套餐里，流量高于本档中位数的是否占多数（用于“单价靠前的多是流量更大的套餐”这句话）
+const bigFirstOf = (rows: OfferRow[]) => {
+  const gbs = rows.map(gbOf).sort((a, b) => a - b);
+  const median = gbs[Math.floor(gbs.length / 2)];
+  const top = rows.slice(0, Math.floor(rows.length / 2));
+  return top.length > 0 && top.filter((o) => gbOf(o) > median).length * 2 > top.length;
+};
+const tiers = TIER_DEFS.map((t) => {
+  const rows = monthly.filter((o) => gbOf(o) >= t.min && gbOf(o) <= t.max).sort(byPerGB);
+  if (rows.length === 0) throw new Error(`/users/heavy/: ${t.id} 没有月付套餐`);
+  const open = t.max === Infinity;
+  const cheapest = [...rows].sort((a, b) => a.price - b.price || gbOf(b) - gbOf(a))[0];
+  return {
+    ...t,
+    rows,
+    open,
+    title: open ? `${fmtGB(t.nominal)} 及以上` : `${t.nominal}GB 级`,
+    heading: open ? `${fmtGB(t.nominal)} 及以上的机场套餐` : `${t.nominal}GB 机场套餐`,
+    range: open ? `每月流量不少于 ${fmtGB(t.min)}` : `每月流量 ${t.min}–${t.max} GB`,
+    best: rows[0],
+    cheapest,
+    cheapTies: rows.filter((o) => o.price === cheapest.price).length, // 与最低月付金额相同的套餐数（含它自己）
+    bigFirst: bigFirstOf(rows),
+    brandCount: new Set(rows.map((o) => o.brandId)).size,
+    prices: rows.map((o) => o.price),
+    perGBs: rows.map((o) => o.perGB as number),
+    gbs: rows.map(gbOf),
+  };
+});
+const [t300, t500, tBig] = tiers;
+const totalRows = tiers.reduce((n, t) => n + t.rows.length, 0);
+// 介于第二档上限与第三档下限之间、未列入三张表的月付档
+const between = monthly.filter((o) => gbOf(o) > t500.max && gbOf(o) < tBig.min);
+const betweenGBs = between.map(gbOf);
+
+// ---------- 用不满时的实际每 GB 成本 ----------
+const USE_RATIOS = [1, 0.8, 0.6, 0.4];
+const effRows = tiers.map((t) => {
+  const total = gbOf(t.best);
+  return { t, o: t.best, total, cells: USE_RATIOS.map((r) => ({ r, used: total * r, eff: effectiveCostPerGB(t.best.price, total, total * r) })) };
+});
+// 示例：实际每月用第二档的量，却买了第三档里名义单价最低的套餐
+const exUseGB = t500.nominal;
+const exFit = [...t500.rows].filter((o) => gbOf(o) >= exUseGB).sort((a, b) => a.price - b.price)[0] ?? t500.cheapest;
+const exBig = tBig.best;
+const exBigEff = effectiveCostPerGB(exBig.price, gbOf(exBig), exUseGB);
+const exFitEff = effectiveCostPerGB(exFit.price, gbOf(exFit), exUseGB);
+const exExtra = exBig.price - exFit.price;
+const exBigLowerNominal = (exBig.perGB as number) < (exFit.perGB as number);
+const YEAR_MONTHS = 12;
+const topBand = BUDGET_BANDS[BUDGET_BANDS.length - 1];
+
+// ---------- 倍率与限速（品牌资料原文） ----------
+const ruleRows = brands
+  .map((b) => {
+    const s = summaryOf(b.id);
+    const speed = b.trafficRules.filter((r) => /限速|降速/.test(r));
+    // 表中只展示有实际内容的限速表述；“未说明”一类的占位语句与没有相关条目同样归为“资料未注明”
+    return { b, maxGB: s.maxMonthlyGB, entryPrice: s.entry?.price ?? Infinity, multiplier: b.network.multiplier, speed, speedShown: speed.filter((x) => !/未说明/.test(x)) };
+  })
+  .sort((x, y) => (y.maxGB ?? 0) - (x.maxGB ?? 0) || x.entryPrice - y.entryPrice);
+const multStated = ruleRows.filter((r) => r.multiplier != null);
+const multMissing = ruleRows.filter((r) => r.multiplier == null);
+const multScoped = multStated.filter((r) => /周期套餐|常规|初阶|未列/.test(r.multiplier ?? ''));
+const mult1x = multStated.filter((r) => /1\s*x/i.test(r.multiplier ?? ''));
+const multAll1x = mult1x.length === multStated.length;
+const speedNoLimit = ruleRows.filter((r) => r.speed.some((s) => /不限速|不降速/.test(s)));
+const speedUnstated = ruleRows.filter((r) => r.speedShown.length === 0);
+const EXAMPLE_MULTIPLIER = 2; // 仅用于解释倍率概念的假设值
+
+// ---------- 流量用完后的补充方式 ----------
+const topUps = brands.filter((b) => b.trafficRules.some((r) => /重置包|加油包|复购|叠加/.test(r)));
+const resetAtMonthly = brands.filter((b) => b.trafficRules.some((r) => /重置包/.test(r) && /月付价/.test(r)));
+const resetEx = (() => {
+  for (const b of resetAtMonthly) {
+    const ps = monthly.filter((o) => o.brandId === b.id).sort((x, y) => gbOf(x) - gbOf(y));
+    const i = ps.findIndex((o) => gbOf(o) >= t300.min);
+    if (i >= 0 && i < ps.length - 1) return { b, p: ps[i], next: ps[i + 1] };
+  }
+  return null;
+})();
+const resetExWorse = resetEx != null && resetEx.p.price * 2 >= resetEx.next.price && gbOf(resetEx.p) * 2 <= gbOf(resetEx.next);
+
+// ---------- 晚间时段的实测记录（只说明有哪些记录，不比较读数） ----------
+const EVENING_FROM = 19;
+const hourOf = (t: Benchmark) => {
+  const m = /^(\d{1,2})/.exec(t.testTime ?? '');
+  return m ? Number(m[1]) : null;
+};
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明');
+const panels = benchmarks.filter((t) => t.kind === 'latency-panel' && !t.pending);
+const eveningPanels = panels.filter((t) => (hourOf(t) ?? -1) >= EVENING_FROM);
+const pendingEvening = benchmarks.filter((t) => t.kind === 'latency-panel' && t.pending && (hourOf(t) ?? -1) >= EVENING_FROM);
+const brandName = (id: string) => brands.find((b) => b.id === id)?.display ?? id;
+const peakClaims = brands.filter((b) => b.trafficRules.some((r) => /高峰/.test(r)));
+
+// ---------- 大流量档年付要预付的金额 ----------
+const bigAnnualPrices = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'annual' && o.monthlyGB != null && o.monthlyGB >= tBig.min).map((o) => o.price);
+
+// 本页目录（与下方各 Section 的 id 对应）
+const toc = [
+  { id: 'usage', label: '用量估算' },
+  ...tiers.map((t) => ({ id: t.id, label: t.title })),
+  { id: 'effective-cost', label: '用不满的成本' },
+  { id: 'rules', label: '倍率与限速' },
+  { id: 'checklist', label: '核对清单' },
+];
+---
+<Base path="/users/heavy/">
+  <p slot="lead">
+    每月 {t300.nominal}GB、{t500.nominal}GB 乃至 {fmtGB(tBig.nominal)} 以上的大流量机场套餐，名义单价已经很低，真正拉开花费差距的是流量用不用得满，以及倍率、限速和重置这几项条款。本页按 {tiers.length} 个用量档列出 {totalRows} 条常规月付报价，并逐项说明这些条款对实际花费的影响。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={`#${t.id}`} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="多大的用量算大流量" id="usage" desc={`按每天的使用时长加每月下载量估算，每月按 ${MONTH_DAYS} 天计。`}>
+    <table class="dtable">
+      <caption>大流量用户的 {usage.length} 组用量假设 · 每小时流量取自全站统一参考值 · 估算值仅供选档参考</caption>
+      <thead>
+        <tr><th scope="col">场景</th><th scope="col">每天的使用假设</th><th scope="col" class="n">估算月流量</th></tr>
+      </thead>
+      <tbody>
+        {usage.map((s) => (
+          <tr>
+            <td class="lead" data-label="场景">{s.label}<span class="xs muted block font-normal">{s.note}</span></td>
+            <td data-label="每天的假设" class="small max-md:text-left">{describe(s.hours, s.download)}</td>
+            <td class="n" data-label="估算月流量">约 {s.gb} GB</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {usage.length} 组假设分别落在 {t300.nominal}GB、{t500.nominal}GB 和 {fmtGB(tBig.nominal)} 上下，都是每天长时间在线的高频用法。推高用量的主要是清晰度和人数：4K 视频按每小时约 {v4k.gbPerHour} GB 计，每天看 {FOUR_K_HOURS} 小时，单这一项一个月就是 {fmtGB(fourKOnlyGB)}；几个人合用时，各人的用量直接相加。下面 {tiers.length} 节按用量档列出月付套餐，表内一律按每 GB 成本从低到高排序。
+        {between.length > 0 && (
+          <>另有 {between.length} 个每月 {minOf(betweenGBs)}–{maxOf(betweenGBs)} GB 的档位介于后两档之间，没有列进这几张表，可在 <a href="/plans/monthly/">月付套餐</a> 页的总表里找到。</>
+        )}
+      </p>
+    </div>
+  </Section>
+
+  {tiers.map((t) => (
+    <Section title={t.heading} id={t.id} desc={`筛选条件：常规周期套餐的月付价，${t.range}。`}>
+      <OfferTable
+        rows={t.rows}
+        cols={['brand', 'plan', 'traffic', 'price', 'perGB']}
+        caption={`${t.range} 的常规月付套餐，按每 GB 成本从低到高排序，相同按月付金额从低到高 · 共 ${t.rows.length} 条 · 数据日期 ${DATA_DATE}`}
+      />
+      <div class="prose mt-4">
+        <p>
+          这一档有 {t.rows.length} 个套餐，来自 {t.brandCount} 家品牌，月付 {fmtCNY(minOf(t.prices))}–{fmtCNY(maxOf(t.prices))}，每 GB 成本 {fmtPerGB(minOf(t.perGBs))} 到 {fmtPerGB(maxOf(t.perGBs))}。每 GB 成本最低的是 {t.best.brandName}「{t.best.planName}」（{fmtGB(t.best.monthlyGB)}，{fmtCNY(t.best.price)}）；{t.cheapest.offerId === t.best.offerId
+            ? (t.cheapTies > 1 ? `它的月付金额也是这一档最低的，不过同为 ${fmtCNY(t.cheapest.price)} 的共有 ${t.cheapTies} 个套餐。` : '它同时也是这一档月付金额最低的一个。')
+            : `月付金额最低的则是 ${t.cheapest.brandName}「${t.cheapest.planName}」（${fmtGB(t.cheapest.monthlyGB)}，${fmtCNY(t.cheapest.price)}）${t.cheapTies > 1 ? `，同为 ${fmtCNY(t.cheapest.price)} 的共有 ${t.cheapTies} 个套餐` : ''}。`}{t.open && `这一档跨度很大，流量从 ${fmtGB(minOf(t.gbs))} 到 ${fmtGB(maxOf(t.gbs))} 不等，${t.bigFirst ? '单价靠前的多是流量更大的套餐，' : ''}只有确实用得掉才谈得上划算。`}
+        </p>
+      </div>
+    </Section>
+  ))}
+
+  <Section title="大流量机场的使用成本：用不满时每 GB 是多少" id="effective-cost" desc="每档取每 GB 成本最低的那个套餐，按只用掉一部分流量的情况重新计算。">
+    <table class="dtable">
+      <caption>各档每 GB 成本最低的月付套餐在不同使用比例下的实际每 GB 成本 · 实际成本 = 月付金额 ÷ 实际用量 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">用量档与套餐</th>
+          {USE_RATIOS.map((r) => <th scope="col" class="n">{r === 1 ? '全部用完' : `用掉 ${round(r * 100, 0)}%`}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {effRows.map((e) => (
+          <tr data-brand={e.o.brandId}>
+            <td class="lead" data-label="用量档与套餐">{e.t.title}：{e.o.brandName}「{e.o.planName}」<span class="xs muted block font-normal">{fmtGB(e.total)}，月付 {fmtCNY(e.o.price)}</span></td>
+            {e.cells.map((c) => (
+              <td class="n" data-label={c.r === 1 ? '全部用完' : `用掉 ${round(c.r * 100, 0)}%`}><span>{fmtPerGB(c.eff)}<span class="xs muted block">用 {fmtGB(round(c.used, 0))}</span></span></td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        流量当月用不完不会退钱，所以名义单价只在基本用满时成立。举一个贴近实际的例子：每月真正用掉的是 {exUseGB} GB。买 {t500.title}里够用且月付最低的 {exFit.brandName}「{exFit.planName}」，月付 {fmtCNY(exFit.price)}，实际 {fmtPerGB(exFitEff)}；如果{exBigLowerNominal ? `被 ${fmtPerGB(exBig.perGB)} 的名义单价吸引` : '想着流量多一些更保险'}，买了 {tBig.title}那一档里每 GB 成本最低的 {exBig.brandName}「{exBig.planName}」，月付 {fmtCNY(exBig.price)}，按实际用量算是 {fmtPerGB(exBigEff)}，每月多付 {fmtCNY(exExtra)}，一年就是 {fmtCNY(exExtra * YEAR_MONTHS)}。
+      </p>
+      <p>
+        因此选档的顺序应当是先定用量、再比单价：先看前一两个月的实际用量落在哪一档，只在同一档之内比较每 GB 成本。想代入自己的数字，可以用 <a href="/calculator/">成本计算器</a>；使用率对比较结果的影响，见 <a href="/articles/traffic-utilization-and-value/">流量使用率如何影响性价比</a>。至于高价位的档位值不值，是另一个问题，放在预算页 <a href={topBand.url}>{topBand.label}</a> 里讨论。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="倍率、限速与流量重置" id="rules" desc="下表是各品牌资料中的原文表述，未注明的不代表没有相应规则。">
+    <div class="prose">
+      <p>
+        <strong>倍率</strong>是流量的计费系数。1x 表示用多少记多少；如果某条线路按 {EXAMPLE_MULTIPLIER} 倍计费，一份 {fmtGB(tBig.nominal)} 的套餐实际只够用 {fmtGB(tBig.nominal / EXAMPLE_MULTIPLIER)}。{brands.length} 家品牌里，{multStated.length} 家的资料写了倍率，{multAll1x ? '写的都是 1x' : `其中 ${mult1x.length} 家写的是 1x`}{multScoped.length > 0 ? `，${sp(names(multScoped.map((r) => r.b.display)))}的表述带有范围限定` : ''}；{multMissing.length > 0 ? `${sp(names(multMissing.map((r) => r.b.display)))}的资料没有提到倍率，大流量用户下单前应当问清。` : '没有品牌缺少这一项。'}
+      </p>
+      <p>
+        <strong>限速</strong>方面，{speedNoLimit.length} 家的资料写了“不限速”或“不降速”{speedUnstated.length > 0 ? `，${sp(names(speedUnstated.map((r) => r.b.display)))}的资料没有说明` : ''}。这些都是品牌自己的表述，本站没有对长时间、大流量的使用做过对应测试，无法替它们印证。
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>各品牌的倍率与限速表述（品牌资料原文）· 按最大月流量档从高到低排序，相同按入门月付从低到高 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col" class="n">最大月流量档</th><th scope="col">倍率</th><th scope="col">限速相关表述</th></tr>
+      </thead>
+      <tbody>
+        {ruleRows.map((r) => (
+          <tr data-brand={r.b.id}>
+            <td class="lead md:break-normal" data-label="品牌"><a href={r.b.url}>{r.b.display}</a></td>
+            <td class="n md:whitespace-nowrap" data-label="最大月流量档">{r.maxGB != null ? fmtGB(r.maxGB) : '—'}</td>
+            <td data-label="倍率" class="small max-md:text-left">{r.multiplier ?? <span class="muted">资料未注明</span>}</td>
+            <td data-label="限速表述" class="small max-md:text-left">{r.speedShown.length > 0 ? r.speedShown.join('；') : <span class="muted">资料未注明</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        <strong>流量提前用完</strong>是大流量用户更常遇到的情况。资料写明了补充方式的有 {topUps.length} 家：{names(topUps.map((b) => b.display))}{resetAtMonthly.length > 0 ? `，其中${sp(names(resetAtMonthly.map((b) => b.display)))}的重置包价格等于该档月付价` : ''}。
+        {resetEx && `以 ${resetEx.b.display}「${resetEx.p.planName}」为例，每月 ${fmtGB(resetEx.p.monthlyGB)}、月付 ${fmtCNY(resetEx.p.price)}，月中用完再买一次重置包，当月共花 ${fmtCNY(resetEx.p.price * 2)}、得到 ${fmtGB(gbOf(resetEx.p) * 2)}；而上一档「${resetEx.next.planName}」是 ${fmtCNY(resetEx.next.price)}、${fmtGB(resetEx.next.monthlyGB)}。${resetExWorse ? '钱没有少花，流量反而更少，' : ''}经常需要重置，就说明该升档了。`}
+        各家重置日和结转规则的整理见 <a href="/knowledge/traffic-rules/">流量规则</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="晚高峰、预付与下单前的核对" id="checklist">
+    <div class="prose">
+      <p>
+        大流量如果主要花在视频上，使用就集中在晚上。{peakClaims.length > 0 && `${sp(names(peakClaims.map((b) => b.display)))}的资料里有“高峰不降速”一类的说法，同样属于品牌表述。`}本站现有 {panels.length} 张延迟面板，时段互不重合，彼此不能排名；测试时段在 {EVENING_FROM} 点以后的只有 {eveningPanels.length} 张{eveningPanels.length > 0 ? `（${eveningPanels.map((t) => `${brandName(t.brandId)}，${t.sourceType}，${dateOf(t)}，${t.testTime}`).join('；')}）` : ''}{pendingEvening.length > 0 ? `，另有 ${pendingEvening.length} 张晚间面板尚待补图` : ''}。单次记录只能说明当时的状况，推断不出每晚的表现，各时段的记录见 <a href="/reviews/peak-hours/">分时段实测</a>。晚上到底够不够用，仍要靠自己先按月买一个月来试。
+      </p>
+      <ul>
+        <li><strong>先月付，再考虑长周期。</strong>{bigAnnualPrices.length > 0 && `${tBig.title}的档位年付一次要付 ${fmtCNY(minOf(bigAnnualPrices))}–${fmtCNY(maxOf(bigAnnualPrices))}，`}在确认晚间可用、用量稳定之前，不值得预付这么多。</li>
+        <li><strong>问清倍率和限速的适用范围。</strong>是全部节点还是部分线路，是否存在达到某个用量后降速的规则，尽量拿到书面答复。</li>
+        <li><strong>确认多设备是否共用流量。</strong>不限设备数不等于每台设备各有一份流量，合用的人越多，越要按总量选档。</li>
+        <li><strong>别把大流量当成不限量。</strong>当前资料里最大的月付档是 {fmtGB(maxOf(tBig.gbs))}，仍然有上限，用完同样要重置或等到下个周期。</li>
+      </ul>
+    </div>
+  </Section>
+</Base>

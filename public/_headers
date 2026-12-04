@@ -1,0 +1,31 @@
+# Cloudflare Pages 响应头（构建时由 Astro 原样复制到 dist/_headers）。
+# 语法：一行路径规则，下面缩进两格写 "Header: value"。一个请求命中的所有规则按本文件顺序依次生效；
+# 同一个响应头被多条规则设置时 Cloudflare 会用逗号拼接，所以长缓存规则先用 "! Cache-Control" 去掉 /* 设的值再重设。
+# 因此 /* 必须写在最前面。
+
+# 全站：安全响应头 + HTML 等非哈希文件短缓存（max-age=0 + must-revalidate：每次向边缘确认，未变化时返回 304，
+# 发布新数据后读者不会拿到旧价格页面，也不会出现旧 HTML 引用已不存在的 /_astro/ 文件）。
+/*
+  Cache-Control: public, max-age=0, must-revalidate
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# Astro 构建产物，文件名带内容哈希，内容变化即换文件名，可以长期缓存。
+/_astro/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# 实测图片（npm run images 生成的 WebP）。文件名不带哈希：图片内容更新时必须换新文件名
+# （例如加 -v2 后缀并同步 scripts/optimize-images.mjs 的 MANIFEST），否则已访问过的浏览器一年内仍会显示旧图。
+/images/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+# Cloudflare 分配的 *.pages.dev 域名（生产别名与每次部署的预览地址）内容与正式域名相同，禁止收录以免重复。
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
+
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex

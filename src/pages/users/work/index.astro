@@ -1,0 +1,315 @@
+---
+// /users/work/ 办公用户：办公场景的流量估算、白天时段记录的意义、150–300GB 档月付与年付的长期成本、
+// 客户端与付款方式统计、备用方案。年付价格的全站研究在 /plans/annual/，本页只取办公常用的流量区间。
+// 用量假设的下限与上限场景与 /users/ 总览页一致，修改时需同步。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import { brands, benchmarks, offers, regularOffers, brandFacts, DATA_DATE, type Brand, type Benchmark } from '../../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, budgetBand, breakEvenMonths, savingVsMonthly, estimateMonthlyGB, fmtCNY, fmtGB, fmtPct, round } from '../../../lib/pricing.ts';
+
+type Hours = Record<string, number>;
+const names = (xs: string[]) => xs.join('、');
+// 品牌名后紧接中文时，以英文或数字结尾的名称留一个空格，其余直接相连
+const sp = (s: string) => (/[A-Za-z0-9]$/.test(s) ? `${s} ` : s);
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const rateOf = (key: string) => {
+  const r = USAGE_RATES.find((x) => x.key === key);
+  if (!r) throw new Error(`/users/work/: USAGE_RATES 缺少 ${key}`);
+  return r;
+};
+const describe = (h: Hours, download: number) =>
+  `${USAGE_RATES.filter((r) => (h[r.key] ?? 0) > 0).map((r) => `${r.label.replace(/\s*\/\s*/g, '/')} ${h[r.key]} 小时`).join('、')}${download > 0 ? `；每月另有约 ${download} GB 文件下载与同步` : ''}`;
+
+// ---------- 用量假设（工作日每天小时数 + 每月下载量，按每月 22 个工作日计） ----------
+const WORK_DAYS = 22;
+const scenarios: { label: string; note: string; hours: Hours; download: number }[] = [
+  { label: '以网页和 AI 工具为主', note: '查资料、写文档，偶尔开个短会', hours: { web: 6, music: 2, meeting: 0.5 }, download: 0 },
+  { label: '会议密集', note: '每天有相当一部分时间在视频会议里', hours: { web: 6, music: 2, meeting: 3 }, download: 30 },
+  { label: '全天远程加大文件', note: '会议更多，还要同步设计稿、代码库等大文件', hours: { web: 8, music: 2, meeting: 4 }, download: 100 },
+];
+const usage = scenarios.map((s) => ({ ...s, gb: estimateMonthlyGB(s.hours, s.download, WORK_DAYS) }));
+const web = rateOf('web');
+const meeting = rateOf('meeting');
+const maxWebDaily = round(maxOf(scenarios.map((s) => s.hours.web ?? 0)) * web.gbPerHour, 1);
+const meetingHeavy = usage[1];
+const meetingShare = ((meetingHeavy.hours.meeting ?? 0) * meeting.gbPerHour * WORK_DAYS) / meetingHeavy.gb;
+
+// ---------- 长期成本：每月 150–300 GB 的常规套餐，连续月付一年与年付 ----------
+const TIER_MIN = 150;
+const TIER_MAX = 300;
+const YEAR_MONTHS = 12;
+const tierMonthly = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null && o.monthlyGB >= TIER_MIN && o.monthlyGB <= TIER_MAX);
+const pairs = tierMonthly
+  .map((m) => {
+    const a = regularOffers.find((o) => o.planId === m.planId && o.cycle === 'annual') ?? null;
+    if (!a) return null;
+    return { m, a, yearMonthly: m.price * YEAR_MONTHS, ...savingVsMonthly(m.price, a.price, YEAR_MONTHS), even: breakEvenMonths(m.price, a.price) };
+  })
+  .filter((p): p is NonNullable<typeof p> => p != null)
+  .sort((x, y) => x.a.price - y.a.price || x.m.price - y.m.price);
+if (pairs.length === 0) throw new Error('/users/work/: 150–300GB 档没有同时具备月付价与年付价的套餐');
+const pairedIds = new Set(pairs.map((p) => p.m.planId));
+const monthlyOnly = tierMonthly.filter((m) => !pairedIds.has(m.planId));
+const ratios = pairs.map((p) => p.ratio);
+const evens = pairs.map((p) => p.even).filter((v): v is number => v != null);
+const byRatio = [...pairs].sort((x, y) => x.ratio - y.ratio);
+const pairLow = byRatio[0];
+const pairHigh = byRatio[byRatio.length - 1];
+// 与最小 / 最大差距并列的套餐（按页面显示的百分比判断是否相同）
+const samePct = (a: number, b: number) => round(a * 100, 1) === round(b * 100, 1);
+const lowTies = byRatio.filter((p) => samePct(p.ratio, pairLow.ratio));
+const highTies = byRatio.filter((p) => samePct(p.ratio, pairHigh.ratio));
+const planLabel = (p: (typeof pairs)[number]) => `${p.m.brandName}「${p.m.planName}」`;
+// 表中套餐按月付价落得最多的预算档（用于指向对应的预算页，不重复列该价位的全部报价）
+const pairBandCount = new Map<string, number>();
+for (const p of pairs) pairBandCount.set(budgetBand(p.m.price), (pairBandCount.get(budgetBand(p.m.price)) ?? 0) + 1);
+const pairTopBand = [...pairBandCount].sort((a, b) => b[1] - a[1])[0] as [string, number] | undefined;
+const pairBand = pairTopBand ? BUDGET_BANDS.find((b) => b.key === pairTopBand[0]) ?? null : null;
+const pairBandN = pairTopBand ? pairTopBand[1] : 0;
+const TRIAL_MONTHS = 2; // 先月付试用的月数（假设）
+// 试用期按月付，比按年付折合月费多出的金额
+const trialExtra = (pairHigh.m.price - pairHigh.a.price / YEAR_MONTHS) * TRIAL_MONTHS;
+
+// ---------- 白天时段的延迟面板（只说明有哪些记录，不比较读数） ----------
+const DAY_FROM = 9;
+const DAY_TO = 18;
+const hourOf = (t: Benchmark) => {
+  const m = /^(\d{1,2})/.exec(t.testTime ?? '');
+  return m ? Number(m[1]) : null;
+};
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明');
+const brandName = (id: string) => brands.find((b) => b.id === id)?.display ?? id;
+const panels = benchmarks.filter((t) => t.kind === 'latency-panel' && !t.pending);
+const dayPanels = panels.filter((t) => {
+  const h = hourOf(t);
+  return h != null && h >= DAY_FROM && h < DAY_TO;
+});
+
+// ---------- 客户端支持的系统（取自各品牌“支持系统”一项的文字） ----------
+const sysOf = (b: Brand) => b.devices['支持系统'] ?? null;
+const withSys = brands.filter((b) => sysOf(b) != null);
+const noSys = brands.filter((b) => sysOf(b) == null);
+const PLATFORMS: { label: string; re: RegExp }[] = [
+  { label: 'Windows', re: /Windows/i },
+  { label: 'macOS', re: /macOS/i },
+  { label: 'iOS', re: /iOS/ },
+  { label: 'Android', re: /Android/i },
+  { label: 'Linux', re: /Linux/i },
+  { label: '路由器 / 软路由', re: /路由器|软路由/ },
+];
+const platformEach = PLATFORMS.map((p) => {
+  const list = withSys.filter((b) => p.re.test(sysOf(b) ?? ''));
+  return { label: p.label, list, all: list.length === withSys.length };
+});
+// 列出系统的品牌全都支持的平台合并成一行，其余各占一行
+const platformAll = platformEach.filter((r) => r.all);
+const platformRows = [
+  ...(platformAll.length > 0 ? [{ label: platformAll.map((r) => r.label).join('、'), list: platformAll[0].list, all: true }] : []),
+  ...platformEach.filter((r) => !r.all),
+];
+const iosVia = withSys.filter((b) => /iOS[^、，；]*通过/.test(sysOf(b) ?? ''));
+
+// ---------- 第三方客户端：归类取自 brandFacts，再按“第三方客户端”原文细分 ----------
+const thirdOf = (b: Brand) => {
+  const raw = b.devices['第三方客户端'] ?? '';
+  const cat = brandFacts(b).thirdParty;
+  if (cat === 'unknown') return '资料未注明';
+  if (cat === 'yes') return '资料写明支持';
+  if (/^(支持|可导入)/.test(raw)) return '可导入，但不推荐使用订阅链接';
+  return /不推荐/.test(raw) ? '不推荐导入' : '不支持，只能用品牌自己的客户端';
+};
+const THIRD_ORDER = ['资料写明支持', '可导入，但不推荐使用订阅链接', '不推荐导入', '不支持，只能用品牌自己的客户端', '资料未注明'];
+const thirdRows = THIRD_ORDER.map((label) => ({ label, list: brands.filter((b) => thirdOf(b) === label) })).filter((g) => g.list.length > 0);
+const ownClientOnly = brands.filter((b) => ['不推荐导入', '不支持，只能用品牌自己的客户端'].includes(thirdOf(b))).length;
+
+// ---------- 付款方式（取自各品牌“付款方式”一项的文字） ----------
+const payOf = (b: Brand) => b.support['付款方式'] ?? null;
+const withPay = brands.filter((b) => payOf(b) != null);
+const noPay = brands.filter((b) => payOf(b) == null);
+const PAY: { label: string; re: RegExp }[] = [{ label: '支付宝', re: /支付宝/ }, { label: '微信', re: /微信/ }, { label: 'USDT', re: /USDT/i }];
+const payRows = PAY.map((p) => ({ label: p.label, count: withPay.filter((b) => p.re.test(payOf(b) ?? '')).length }));
+const payOnlyOne = withPay.filter((b) => /仅支持/.test(payOf(b) ?? ''));
+const payConditional = withPay.filter((b) => /需联系客服/.test(payOf(b) ?? ''));
+const invoiceMentioned = brands.filter((b) => /发票|对公/.test(`${Object.values(b.support).join('')}${b.supportNotes.join('')}`)).length;
+
+// ---------- 设备数与备用方案 ----------
+const unlimitedDevices = brands.filter((b) => brandFacts(b).unlimitedDevices).length;
+const smallByPrice = regularOffers.filter((o) => o.type === 'annual-small' && o.cycle === 'annual').sort((a, b) => a.price - b.price);
+const cheapestSmall = smallByPrice[0] ?? null;
+// 不限时流量包直接按类型从全部报价中取（名称含“不限时”的包会被 regularOffers 的限时过滤排除）
+const packByPrice = offers.filter((o) => o.type === 'non-expiring' && o.totalGB != null).sort((a, b) => a.price - b.price);
+const cheapestPack = packByPrice[0] ?? null;
+
+// 本页目录（与下方各 Section 的 id 对应）
+const toc = [
+  { id: 'usage', label: '用量估算' },
+  { id: 'daytime', label: '白天时段' },
+  { id: 'long-term', label: '月付还是年付' },
+  { id: 'devices', label: '设备与付款' },
+  { id: 'backup', label: '备用方案' },
+  { id: 'checklist', label: '核对与误区' },
+];
+---
+<Base path="/users/work/">
+  <p slot="lead">
+    跨境办公和远程协作用的机场套餐，要的是工作时间里连得上、延迟稳，而且一用就是很久。本页先估算办公场景的流量（约 {round(usage[0].gb, 0)}–{round(usage[usage.length - 1].gb, 0)} GB/月），说明为什么白天时段的记录更值得看，再用每月 {TIER_MIN}–{TIER_MAX} GB 的 {pairs.length} 个套餐比较月付与年付的长期成本，最后是客户端、付款方式和备用方案。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={`#${t.id}`} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="办公网络的流量预算" id="usage" desc={`按工作日每天的使用时长估算，每月按 ${WORK_DAYS} 个工作日计，下班后的娱乐用量不在内。`}>
+    <table class="dtable">
+      <caption>办公用户的 {usage.length} 组用量假设 · 每小时流量取自全站统一参考值 · 估算值仅供选档参考</caption>
+      <thead>
+        <tr><th scope="col">场景</th><th scope="col">工作日每天的使用假设</th><th scope="col" class="n">估算月流量</th></tr>
+      </thead>
+      <tbody>
+        {usage.map((s) => (
+          <tr>
+            <td class="lead" data-label="场景">{s.label}<span class="xs muted block font-normal">{s.note}</span></td>
+            <td data-label="每天的假设" class="small max-md:text-left">{describe(s.hours, s.download)}</td>
+            <td class="n" data-label="估算月流量">约 {s.gb} GB</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        办公用量的多少，主要取决于视频会议和大文件。网页、在线文档和 AI 对话每小时只有约 {web.gbPerHour} GB，在线一整天也不过 {maxWebDaily} GB 左右；视频会议每小时约 {meeting.gbPerHour} GB。在“{meetingHeavy.label}”这组假设里，会议一项就占了估算值的 {fmtPct(meetingShare)}。所以估自己的用量，先数每周开多少小时的会，再加上大文件的下载和同步。
+      </p>
+      <p>
+        下班后还要用同一个套餐看视频的，按 <a href="/users/video/">影音用户</a> 页的算法另加。会议多的月份和临时的大文件都会抬高用量，办公用途不宜卡着估算值买，下面以每月 {TIER_MIN}–{TIER_MAX} GB 这一段为例比较长期成本。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="为什么更该看白天时段的记录" id="daytime">
+    <div class="prose">
+      <p>
+        看视频卡一下，可以等缓冲；会议掉线、文档同步失败，耽误的是别人的时间。办公对网络的要求不是峰值速度，而是工作时间内随时连得上、延迟波动小。因此比起晚高峰的测速截图，办公用户更该关心上午和下午的表现。
+      </p>
+      <p>
+        至于办公机场的稳定性，本站现有的记录给不出长期结论：{panels.length} 张节点延迟面板分别在不同时段测得，彼此不能排名。其中测试时段落在 {DAY_FROM} 点到 {DAY_TO} 点之间的有 {dayPanels.length} 张{dayPanels.length > 0 && `：${dayPanels.map((t) => `${brandName(t.brandId)}（${t.sourceType}，${dateOf(t)}，${t.testTime}）`).join('；')}`}。各面板的具体读数见 <a href="/reviews/latency/">节点延迟实测</a>。读的时候记住两点：每张面板只是当天那一个小时的读数，说明不了平时的表现；它量的是到节点的响应时间，不等于会议软件里的实际体验。真正要拿来工作的线路，仍然建议在工作日的白天自己连着用几天。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="长期使用：月付还是年付" id="long-term" desc={`筛选条件：每月流量 ${TIER_MIN}–${TIER_MAX} GB、同时列出月付价和年付价的常规套餐。`}>
+    <table class="dtable">
+      <caption>每月 {TIER_MIN}–{TIER_MAX} GB 的常规套餐：连续月付一年与年付的对比 · 按年付实付金额从低到高排序，相同按月付金额 · 共 {pairs.length} 个 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌与套餐</th>
+          <th scope="col" class="n">每月流量</th>
+          <th scope="col" class="n">月付 × {YEAR_MONTHS}</th>
+          <th scope="col" class="n">年付实付</th>
+          <th scope="col" class="n">年付少付</th>
+          <th scope="col" class="n">回本月数</th>
+        </tr>
+      </thead>
+      <tbody>
+        {pairs.map((p) => (
+          <tr data-brand={p.m.brandId}>
+            <td class="lead md:break-normal" data-label="品牌与套餐"><a href={p.m.brandUrl}>{p.m.brandName}</a>「{p.m.planName}」</td>
+            <td class="n" data-label="每月流量">{fmtGB(p.m.monthlyGB)}</td>
+            <td class="n" data-label={`月付 × ${YEAR_MONTHS}`}><span>{fmtCNY(p.yearMonthly)}<span class="xs muted block">每月 {fmtCNY(p.m.price)}</span></span></td>
+            <td class="n" data-label="年付实付"><span class="price">{fmtCNY(p.a.price)}</span></td>
+            <td class="n" data-label="年付少付"><span>{fmtCNY(p.saved)}<span class="xs muted block">{fmtPct(p.ratio)}</span></span></td>
+            <td class="n" data-label="回本月数">{p.even != null ? `第 ${p.even} 个月` : '一年内无法回本'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        办公是长期需求，机场费用要按年来算，付款周期对总花费的影响常常大过品牌之间的差价。表中 {pairs.length} 个套餐，年付比连续 {YEAR_MONTHS} 次月付少付 {fmtPct(minOf(ratios))} 到 {fmtPct(maxOf(ratios))}{evens.length > 0 && `，回本月数在第 ${minOf(evens)} 到第 ${maxOf(evens)} 个月之间`}。{lowTies.length > 1
+          ? `差距最小的是 ${names(lowTies.map(planLabel))}，年付都只少付 ${fmtPct(pairLow.ratio)}`
+          : `差距最小的是 ${planLabel(pairLow)}，月付一年 ${fmtCNY(pairLow.yearMonthly)}，年付 ${fmtCNY(pairLow.a.price)}`}；{highTies.length > 1
+          ? `差距最大的是 ${names(highTies.map(planLabel))}，年付都少付 ${fmtPct(pairHigh.ratio)}。`
+          : `差距最大的是 ${planLabel(pairHigh)}，月付一年 ${fmtCNY(pairHigh.yearMonthly)}，年付 ${fmtCNY(pairHigh.a.price)}。`}{monthlyOnly.length > 0 && `${names(monthlyOnly.map((m) => `${m.brandName}「${m.planName}」`))}在资料中没有列出具体的年付金额，未列入上表。`}{pairBand && <>按月付价看，表中有 {pairBandN} 个落在预算档 <a href={pairBand.url}>{pairBand.label}</a>，同价位的其他报价见该页。</>}
+      </p>
+      <p>
+        不过对工作用途，年付省下的钱要和“被锁定”一起权衡：线路如果有一段时间不好用，受影响的是工作本身，而钱已经付了。比较稳妥的顺序是先按月用 {TRIAL_MONTHS} 个月，经历过几次重要会议之后再转年付。以 {pairHigh.m.brandName}「{pairHigh.m.planName}」为例，这 {TRIAL_MONTHS} 个月按月付共 {fmtCNY(pairHigh.m.price * TRIAL_MONTHS)}，比按年付折合的月费多出 {fmtCNY(trialExtra, 2)}，换来的是对这条线路白天表现的了解。回本月数的推导见 <a href="/articles/annual-plan-break-even/">年付回本点怎么算</a>，各品牌入门档的年付价在 <a href="/plans/annual/">年付套餐</a> 页横向对照，其他档位的年付价见 <a href="/brands/">品牌资料库</a> 中的各品牌页。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="设备、客户端与付款方式" id="devices" desc="以下统计取自各品牌资料的文字说明，没有写的不代表不支持。">
+    <div class="grid gap-6 lg:grid-cols-2">
+      <div class="min-w-0">
+        <table class="dtable">
+          <caption>品牌客户端支持的系统 · {withSys.length} 家在资料中列出了支持系统 · 数据日期 {DATA_DATE}</caption>
+          <thead>
+            <tr><th scope="col">系统</th><th scope="col" class="n">写明支持的品牌数</th><th scope="col">说明</th></tr>
+          </thead>
+          <tbody>
+            {platformRows.map((r) => (
+              <tr>
+                <td class="lead" data-label="系统">{r.label}</td>
+                <td class="n" data-label="写明支持的品牌数">{r.list.length} / {withSys.length}</td>
+                <td data-label="说明" class="small max-md:text-left">{r.all ? '列出系统的品牌都写了' : r.list.length > 0 ? names(r.list.map((b) => b.display)) : <span class="muted">没有品牌写明</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div class="min-w-0">
+        <table class="dtable">
+          <caption>第三方客户端的支持情况 · 依据资料中“第三方客户端”与“订阅链接”两项的文字归类 · 数据日期 {DATA_DATE}</caption>
+          <thead>
+            <tr><th scope="col">资料表述</th><th scope="col" class="n">品牌数</th><th scope="col">品牌</th></tr>
+          </thead>
+          <tbody>
+            {thirdRows.map((g) => (
+              <tr>
+                <td class="lead" data-label="资料表述">{g.label}</td>
+                <td class="n" data-label="品牌数">{g.list.length}</td>
+                <td data-label="品牌" class="small max-md:text-left">{names(g.list.map((b) => b.display))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="prose mt-6">
+      <p>
+        办公常常要在公司电脑、家里电脑和手机上同时用。设备数量上，{unlimitedDevices === brands.length ? `${brands.length} 家品牌的资料都写明周期套餐不限制同时在线的设备数` : `${brands.length} 家品牌里有 ${unlimitedDevices} 家的资料写明周期套餐不限制同时在线的设备数`}，具体规则见 <a href="/knowledge/device-limits/">设备限制</a>。更需要核对的是系统：{noSys.length > 0 && `${sp(names(noSys.map((b) => b.display)))}的资料没有单列支持的系统；`}{iosVia.length > 0 && `${sp(names(iosVia.map((b) => b.display)))}的 iOS 端要通过指定的应用登录。`}公司电脑如果不能随意安装软件，或者你习惯用自己的客户端，还要看第二张表：{brands.length} 家里有 {ownClientOnly} 家只提供或只推荐品牌自己的客户端。
+      </p>
+      <p>
+        付款方面，写明付款方式的 {withPay.length} 家里，{payRows.map((p) => `${p.label} ${p.count} 家`).join('、')}{payOnlyOne.length > 0 && `，其中${sp(names(payOnlyOne.map((b) => b.display)))}只支持一种`}{payConditional.length > 0 && `，${sp(names(payConditional.map((b) => b.display)))}的部分方式需要联系客服`}{noPay.length > 0 && `；${sp(names(noPay.map((b) => b.display)))}的资料没有写`}。{invoiceMentioned === 0 ? '资料中没有品牌提到发票或对公付款，' : `资料中有 ${invoiceMentioned} 家提到发票或对公付款，其余`}需要报销的话应当在付款前问清。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="连续性：留一个低成本的备用" id="backup">
+    <div class="prose">
+      <p>
+        任何网络服务都可能在某一天临时出状况。对靠它工作的人，更实际的准备是手边有一个随时能切过去的备用。备用不需要是第二份完整的套餐，用量很小、放着不贵就行。
+        {cheapestSmall && `一种是年付小包，当前一次实付最低 ${fmtCNY(cheapestSmall.price)}，每月 ${fmtGB(cheapestSmall.monthlyGB)}，折合 ${fmtCNY(cheapestSmall.perMonth, 2)}/月${cheapestPack ? '；' : '。'}`}{cheapestPack && `${cheapestSmall ? '另一种' : '一种'}是不限时流量包，一次实付最低 ${fmtCNY(cheapestPack.price)}（${fmtGB(cheapestPack.totalGB)}），平时不用也不会按月清零。`}
+        两类套餐的取舍在 <a href="/users/light/">轻度用户</a> 页有详细比较。
+      </p>
+      <p>
+        备用要起作用，有两个前提：和主力不是同一家品牌，并且事先装好客户端、登录测试过一次。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="下单前的核对与常见误区" id="checklist">
+    <div class="prose">
+      <ul>
+        <li><strong>退款与升档。</strong>转年付之前看清退款怎么算、流量不够时能否补差价升级，条款归类见 <a href="/knowledge/refund/">退款与风险</a>。</li>
+        <li><strong>多地登录。</strong>公司和家里两处同时在线算不算异常，资料大多没有写，值得先问。</li>
+        <li><strong>账号与订阅信息。</strong>不要把账号或订阅链接放进共享文档和群聊，外泄后流量会被别人用掉。</li>
+        <li><strong>遵守规定。</strong>使用时请遵守所在地的法律法规，以及所在单位对办公网络和设备的要求。</li>
+      </ul>
+      <p>
+        最常见的误区，是拿晚间的测速结果去推断白天开会的效果：两个时段的负载不同，不能互相替代。
+      </p>
+    </div>
+  </Section>
+</Base>

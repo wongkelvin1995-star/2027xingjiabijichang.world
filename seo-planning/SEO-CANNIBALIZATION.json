@@ -1,0 +1,161 @@
+{
+  "checks": {
+    "duplicateKeywords": [],
+    "keywordIdGaps": [],
+    "duplicateTitles": [],
+    "duplicateH1": [],
+    "duplicateDescriptions": [],
+    "keywordsPointingToMissingPage": [],
+    "homeOwnsCore": true
+  },
+  "intentRules": [
+    {
+      "a": "/",
+      "b": "/ranking/",
+      "risk": "都出现“排行榜”",
+      "resolution": "首页承接“性价比机场 / 性价比机场排行榜”及编辑推荐 TOP20；/ranking/ 只做单一维度的分类数据榜，Title 与 H1 不使用“性价比”一词。"
+    },
+    {
+      "a": "/pricing/",
+      "b": "/plans/",
+      "risk": "价格与套餐内容相邻",
+      "resolution": "/pricing/ 回答“多少钱”（价格区间、门槛、品牌入门价）；/plans/ 回答“档位有何区别”（流量、权益、周期）。价格总表只在 /pricing/ 完整出现。"
+    },
+    {
+      "a": "/plans/annual/",
+      "b": "/calculator/",
+      "risk": "年度成本计算",
+      "resolution": "/plans/annual/ 给出已收录套餐的年付研究结论；/calculator/ 提供自定义输入的计算工具，不重复年付价格表。"
+    },
+    {
+      "a": "/budget/",
+      "b": "/pricing/",
+      "risk": "预算与价格",
+      "resolution": "/budget/* 以“我有多少钱”为入口筛选套餐；/pricing/ 以品牌为入口列价格。"
+    },
+    {
+      "a": "/budget/under-10/",
+      "b": "/users/students/",
+      "risk": "低预算人群重叠",
+      "resolution": "预算页按价格带列套餐；学生页按使用场景（学期、寒暑假、宿舍）给出年度规划，引用预算页而不重复套餐表。"
+    },
+    {
+      "a": "/users/light/",
+      "b": "/plans/non-expiring/",
+      "risk": "低频使用与不限时流量",
+      "resolution": "轻度用户页比较两种低频方案的取舍；不限时页是该套餐类型的完整清单与规则说明。"
+    },
+    {
+      "a": "/users/heavy/",
+      "b": "/budget/50-plus/",
+      "risk": "大流量与高预算",
+      "resolution": "大流量页以流量需求（300GB/500GB/1TB）为入口；50元以上页以价格带为入口并讨论“是否值得”。"
+    },
+    {
+      "a": "/knowledge/traffic/",
+      "b": "/knowledge/traffic-rules/",
+      "risk": "都与流量有关",
+      "resolution": "前者估算“需要多少”，后者解释“规则如何运作”（重置、结转、倍率）。"
+    },
+    {
+      "a": "/knowledge/discounts/",
+      "b": "article-19",
+      "risk": "折扣计算说明重复",
+      "resolution": "知识页负责各品牌优惠码条件与计算工具；第19篇只讨论“原价与折后价如何做比较决策”，引用知识页工具。"
+    },
+    {
+      "a": "/calculator/",
+      "b": "article-37",
+      "risk": "每GB成本",
+      "resolution": "计算器页是工具与使用说明；第37篇解释理论与常见错误算法，不嵌入工具。"
+    },
+    {
+      "a": "/research/price-performance/",
+      "b": "article-43",
+      "risk": "价格与延迟关系",
+      "resolution": "第43篇暂不单独发布，结论并入 /research/price-performance/；待多品牌同时段实测积累后再评估是否独立成文。"
+    },
+    {
+      "a": "article-8",
+      "b": "article-38",
+      "risk": "流量使用率与浪费",
+      "resolution": "第8篇讨论使用率对“性价比排序”的影响（跨套餐比较）；第38篇计算单个套餐内未用流量的金额损失。两篇互链，示例不重复。"
+    },
+    {
+      "a": "/reviews/peak-hours/",
+      "b": "/reviews/latency/",
+      "risk": "同一批延迟面板",
+      "resolution": "延迟页按品牌与地区呈现数值；分时段页按时间段组织并讨论负载差异，引用同一数据但组织维度不同。"
+    },
+    {
+      "a": "/methodology/",
+      "b": "/ranking/",
+      "risk": "评分说明",
+      "resolution": "公式与权重只在 /methodology/ 完整说明；/ranking/ 仅给出结果与指向方法页的链接。"
+    },
+    {
+      "a": "/brands/*",
+      "b": "/pricing/",
+      "risk": "品牌价格",
+      "resolution": "品牌页是单品牌完整价格表与消费分析；/pricing/ 只给每品牌入门价与区间摘要。"
+    },
+    {
+      "a": "/beginners/",
+      "b": "/guide/",
+      "risk": "选购方法",
+      "resolution": "/beginners/ 面向零基础，解释概念与首购清单；/guide/ 面向已了解概念的人，给完整决策流程。"
+    }
+  ],
+  "crossSite": {
+    "note": "跨站差异化建议，仅供站长决策；本项目不修改其他站点。",
+    "sites": [
+      {
+        "domain": "2027xingjiabijichang.world",
+        "focus": "性价比机场、年度消费决策（本站）"
+      },
+      {
+        "domain": "remenjichang.blog",
+        "focus": "热门机场、人气品牌"
+      },
+      {
+        "domain": "jichangbijiao.com",
+        "focus": "机场比较、品牌横向比较"
+      },
+      {
+        "domain": "jichangrizhi.blog",
+        "focus": "机场日志、品牌动态"
+      },
+      {
+        "domain": "jichangjiedian.blog",
+        "focus": "机场节点、分时段网络表现"
+      },
+      {
+        "domain": "jichangshice.com.cn",
+        "focus": "机场真实实测"
+      },
+      {
+        "domain": "jichangyouxuan.blog",
+        "focus": "优质品牌筛选"
+      },
+      {
+        "domain": "jichang-pianyi.blog",
+        "focus": "便宜机场、低价套餐"
+      },
+      {
+        "domain": "tztuijian.blog",
+        "focus": "梯子推荐2027"
+      },
+      {
+        "domain": "feijichang2027.blog",
+        "focus": "飞机场2027"
+      }
+    ],
+    "advice": [
+      "jichang-pianyi.blog 的“便宜机场/低价套餐”与本站 /budget/under-10/、/budget/10-20/ 意图相邻：本站以“折合月费与实付金额的区别、年度成本”为主线，不使用“便宜机场”作为 Title 主词。",
+      "jichangjiedian.blog 与 jichangshice.com.cn 承担节点与实测主意图：本站 /reviews/* 定位为“选购参考档案”，Title 均带研究/档案属性，并在图片说明中注明图源为 jichangjiedian.blog 整理。",
+      "jichangbijiao.com 承担“机场比较/对比”：本站 /pricing/ 使用“价格对比”，/plans/ 使用“套餐比较”，不建立“A vs B”式品牌对比收录页。",
+      "remenjichang.blog、jichangyouxuan.blog、tztuijian.blog、feijichang2027.blog 的“热门/优选/梯子推荐/飞机场”主词本站均不作为任何页面的 Title 主词。",
+      "不建立站群互链；如需引用其他站点的实测原图，仅在数据来源页以文字注明。"
+    ]
+  }
+}

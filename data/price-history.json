@@ -1,0 +1,150 @@
+{
+  "note": "历史价格档案：每次导入资料后由 scripts/snapshot-prices.mjs 追加快照，不回填、不推算。",
+  "snapshots": [
+    {
+      "date": "2026-12-03",
+      "entries": [
+        {
+          "brandId": "lingdongyun",
+          "entryMonthly": 20,
+          "entryPlan": "拂风",
+          "minAnnual": 99,
+          "minAnnualPlan": "穿云（IPLC 专线）"
+        },
+        {
+          "brandId": "muguang",
+          "entryMonthly": 20,
+          "entryPlan": "基础版",
+          "minAnnual": 109,
+          "minAnnualPlan": "年付轻量版"
+        },
+        {
+          "brandId": "weifeng",
+          "entryMonthly": 25,
+          "entryPlan": "乘风（Riding）",
+          "minAnnual": 99,
+          "minAnnualPlan": "清风（Breeze）"
+        },
+        {
+          "brandId": "flycat",
+          "entryMonthly": 25,
+          "entryPlan": "星耀版",
+          "minAnnual": 84,
+          "minAnnualPlan": "学生版"
+        },
+        {
+          "brandId": "dalaoyun",
+          "entryMonthly": 19.99,
+          "entryPlan": "初云·福利版",
+          "minAnnual": 96,
+          "minAnnualPlan": "年付活动包"
+        },
+        {
+          "brandId": "flyv",
+          "entryMonthly": 25,
+          "entryPlan": "入门方案",
+          "minAnnual": 99,
+          "minAnnualPlan": "年付标准轻量版"
+        },
+        {
+          "brandId": "wavenet",
+          "entryMonthly": 30,
+          "entryPlan": "入门",
+          "minAnnual": 119,
+          "minAnnualPlan": "年付标准（全 IPLC 专线）"
+        },
+        {
+          "brandId": "yinxingren",
+          "entryMonthly": 24,
+          "entryPlan": "白银纪元",
+          "minAnnual": 109,
+          "minAnnualPlan": "星耀风暴"
+        },
+        {
+          "brandId": "laddercloud",
+          "entryMonthly": 25,
+          "entryPlan": "初阶网络·基础视界",
+          "minAnnual": 89,
+          "minAnnualPlan": "天梯随行·年度保活方案"
+        },
+        {
+          "brandId": "wuyou",
+          "entryMonthly": 19,
+          "entryPlan": "舒心链接",
+          "minAnnual": 79,
+          "minAnnualPlan": "MINI 链接"
+        },
+        {
+          "brandId": "firefly",
+          "entryMonthly": 25,
+          "entryPlan": "Lite",
+          "minAnnual": 96,
+          "minAnnualPlan": "年付版"
+        },
+        {
+          "brandId": "globalcloud",
+          "entryMonthly": 20,
+          "entryPlan": "入门方案",
+          "minAnnual": 99,
+          "minAnnualPlan": "轻量版（全 IPLC 专线）"
+        },
+        {
+          "brandId": "lingmao",
+          "entryMonthly": 25,
+          "entryPlan": "Small",
+          "minAnnual": 85,
+          "minAnnualPlan": "年付小包"
+        },
+        {
+          "brandId": "flashleap",
+          "entryMonthly": 24,
+          "entryPlan": "闪动 Flicker",
+          "minAnnual": 96,
+          "minAnnualPlan": "闪跃年付版"
+        },
+        {
+          "brandId": "kuajie",
+          "entryMonthly": 20,
+          "entryPlan": "轻云 Lite",
+          "minAnnual": 96,
+          "minAnnualPlan": "跨界年付版"
+        },
+        {
+          "brandId": "sogo",
+          "entryMonthly": 25,
+          "entryPlan": "基础版",
+          "minAnnual": 98,
+          "minAnnualPlan": "小包·年付版"
+        },
+        {
+          "brandId": "rabbit",
+          "entryMonthly": 19.9,
+          "entryPlan": "普通版",
+          "minAnnual": 79.9,
+          "minAnnualPlan": "年付版限量款（全 IPLC 专线）"
+        },
+        {
+          "brandId": "u1s1",
+          "entryMonthly": 20,
+          "entryPlan": "普通人真够了包",
+          "minAnnual": 96,
+          "minAnnualPlan": "就是好用包"
+        },
+        {
+          "brandId": "lightspeed",
+          "entryMonthly": 23,
+          "entryPlan": "极速版",
+          "minAnnual": 99,
+          "minAnnualPlan": "轻量版"
+        },
+        {
+          "brandId": "stardream",
+          "entryMonthly": 25,
+          "entryPlan": "超量150G",
+          "minAnnual": 96,
+          "minAnnualPlan": "贴心小包（全 IPLC 专线）"
+        }
+      ]
+    }
+  ]
+}

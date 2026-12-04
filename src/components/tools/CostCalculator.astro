@@ -1,0 +1,50 @@
+---
+// 02 Traffic Cost Calculator · 每GB流量成本计算（归属页面 /calculator/；首页可用 compact 版本）
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '每GB流量成本计算' } = Astro.props;
+---
+<div class="card" data-tool="cost-calculator" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">填入一次实际支付的金额、购买周期和每月流量，得到折合月费与每GB成本；再填每月真实用量，可看到没用完的流量对应多少钱。</p>}
+  <label class="field">
+    <span class="label">从已收录套餐填入（可不选）</span>
+    <select class="input" name="preset">
+      <option value="">手动填写，不使用已收录套餐</option>
+    </select>
+    <span class="xs muted" data-preset-note></span>
+  </label>
+  <div class="grid gap-4 mt-4 grid-cols-1 xs:grid-cols-2 lg:grid-cols-4">
+    <label class="field">
+      <span class="label">实付金额（元）</span>
+      <input class="input num" type="number" name="price" min="0.01" step="0.01" inputmode="decimal" placeholder="例如 57" autocomplete="off" />
+      {!compact && <span class="xs muted">一次购买实际付出的总额。</span>}
+    </label>
+    <label class="field">
+      <span class="label">周期月数</span>
+      <input class="input num" type="number" name="months" min="1" max="36" step="1" inputmode="numeric" value="1" autocomplete="off" />
+      {!compact && <span class="xs muted">月付 1，季付 3，年付 12。</span>}
+    </label>
+    <label class="field">
+      <span class="label">每月流量（GB）</span>
+      <input class="input num" type="number" name="gb" min="1" step="1" inputmode="decimal" placeholder="例如 100" autocomplete="off" />
+      {!compact && <span class="xs muted">1 TB 按 1000 GB 填写。</span>}
+    </label>
+    <label class="field">
+      <span class="label">每月实际使用（GB，可不填）</span>
+      <input class="input num" type="number" name="used" min="0" step="1" inputmode="decimal" placeholder="例如 40" autocomplete="off" />
+      {!compact && <span class="xs muted">用于计算实际每GB成本与使用率。</span>}
+    </label>
+  </div>
+  {!compact && (
+    <div class="mt-4">
+      <button type="button" class="btn btn-ghost" data-reset>清空重填</button>
+    </div>
+  )}
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">填写实付金额和每月流量后显示计算结果；也可以从上方已收录套餐中选一条自动填入。</p>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/cost-calculator.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="cost-calculator"]').forEach(init);
+</script>

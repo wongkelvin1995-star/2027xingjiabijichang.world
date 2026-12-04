@@ -1,0 +1,84 @@
+---
+// 真实网络质量比较（归属页面 /reviews/）：把已取得的实测记录放进一张可筛选的表。数据由本组件自行嵌入，不依赖 <ClientData />。
+import { benchmarks, getBrand, benchmarkKind, BENCHMARK_KIND_ORDER, BENCHMARK_KIND_LABEL, DATA_DATE } from '../../lib/data.ts';
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '真实网络质量比较' } = Astro.props;
+
+// 记录类型的称呼与全站一致（多地区测速单独成类）
+const KINDS = BENCHMARK_KIND_ORDER.map((key) => ({ key, label: BENCHMARK_KIND_LABEL[key] }));
+const records = benchmarks
+  .filter((t) => !t.pending)
+  .map((t) => {
+    const b = getBrand(t.brandId);
+    return {
+      id: t.testId, brandId: t.brandId, brandName: b.display, brandUrl: b.url, kind: benchmarkKind(t), sourceType: t.sourceType,
+      date: t.testDate, dateEnd: t.testDateEnd, time: t.testTime, period: t.period,
+      avgMs: t.summary?.avgMs ?? null, minMs: t.summary?.minMs ?? null, maxMs: t.summary?.maxMs ?? null,
+      responseRate: t.summary?.responseRate ?? null, nodes: t.summary?.nodes ?? null,
+      regions: t.regions.map((r) => ({ region: r.region, avgMs: r.avgMs, nodes: r.nodes, responded: r.responded })),
+      down: t.speed?.downloadMbps ?? null, up: t.speed?.uploadMbps ?? null, latency: t.speed?.latencyMs ?? null, jitter: t.speed?.jitterMs ?? null,
+      // 分地区测速读数：站长实测为 Mbps；品牌方测速为“平均速度中位数（约合 Mbps）”与 TLS 延迟中位数
+      regionSpeeds: t.regionSpeeds.map((r) => ({ region: r.region, nodes: r.nodes ?? null, down: r.downloadMbps ?? r.medianMbps ?? null, up: r.uploadMbps ?? null, latency: r.latencyMs ?? r.tlsLatencyMs ?? null, median: r.medianMbps != null })),
+    };
+  });
+const brandOpts = [...new Map(records.map((r) => [r.brandId, r.brandName])).entries()];
+const sourceOpts = [...new Set(records.map((r) => r.sourceType))];
+const regionOpts = [...new Set(records.flatMap((r) => [...r.regions.map((x) => x.region), ...r.regionSpeeds.map((x) => x.region)]))];
+const kindOpts = KINDS.filter((k) => records.some((r) => r.kind === k.key));
+const json = JSON.stringify({ date: DATA_DATE, kinds: KINDS, records }).replace(/</g, '\\u003c');
+---
+<div class="card" data-tool="network-benchmark" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">这里汇总了本站已取得的 {records.length} 条实测记录，涉及 {brandOpts.length} 个品牌。每条记录都标明来源类型、测试日期与时段；筛选只是为了方便查阅，点“查看记录”可以到品牌页看完整数值与原图说明。</p>}
+  <p class="callout callout-warn small">不同时段、不同来源、不同测试环境的读数不可直接排名，所以这里只按测试日期或品牌排列，不提供按延迟或速度高低排序。每条记录只反映测试当时的情况，不代表长期表现。</p>
+
+  <div class="grid gap-4 sm:grid-cols-3 mt-4">
+    <label class="field">
+      <span class="label">品牌</span>
+      <select class="input" name="brand">
+        <option value="">全部有记录的品牌</option>
+        {brandOpts.map(([id, name]) => <option value={id}>{name}</option>)}
+      </select>
+    </label>
+    <label class="field">
+      <span class="label">地区</span>
+      <select class="input" name="region">
+        <option value="">不限（显示整体读数）</option>
+        {regionOpts.map((r) => <option value={r}>{r}</option>)}
+      </select>
+      {!compact && <span class="xs muted">选择地区后只保留含该地区读数的记录，并显示该地区的数值。</span>}
+    </label>
+    <label class="field">
+      <span class="label">排列方式（不是名次）</span>
+      <select class="input" name="sort">
+        <option value="date">测试日期：从新到旧</option>
+        <option value="date-asc">测试日期：从旧到新</option>
+        <option value="brand">按品牌分组</option>
+      </select>
+    </label>
+  </div>
+  <div class="grid gap-4 md:grid-cols-2 mt-4">
+    <div class="field">
+      <span class="label">记录类型</span>
+      <div class="chips" role="group" aria-label="记录类型">
+        <button type="button" class="chip min-h-[44px]" data-kind="" aria-pressed="true">全部</button>
+        {kindOpts.map((k) => <button type="button" class="chip min-h-[44px]" data-kind={k.key} aria-pressed="false">{k.label}</button>)}
+      </div>
+    </div>
+    <div class="field">
+      <span class="label">来源</span>
+      <div class="chips" role="group" aria-label="来源类型">
+        <button type="button" class="chip min-h-[44px]" data-source="" aria-pressed="true">全部</button>
+        {sourceOpts.map((s) => <button type="button" class="chip min-h-[44px]" data-source={s} aria-pressed="false">{s}</button>)}
+      </div>
+    </div>
+  </div>
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">正在读取本页内嵌的实测记录；如果长时间没有变化，请确认浏览器已启用脚本。</p>
+  </div>
+  <script type="application/json" id="va-benchmarks" set:html={json} />
+</div>
+<script>
+  import { init } from '../../tools/network-benchmark.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="network-benchmark"]').forEach(init);
+</script>

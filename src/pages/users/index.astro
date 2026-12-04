@@ -1,0 +1,284 @@
+---
+// /users/ 用户需求分流入口：七类人群卡片、30 秒自测、各类人群的用量假设与估算方法。
+// 各类人群的时长假设与对应专题页（src/pages/users/*/index.astro）保持一致，修改时需两边同步。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import Faq from '../../components/Faq.astro';
+import { brands, regularOffers, summaries, brandFacts, DATA_DATE, type OfferRow } from '../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, budgetBand, estimateMonthlyGB, fmtCNY, round } from '../../lib/pricing.ts';
+
+type Hours = Record<string, number>;
+interface Scenario { label: string; hours: Hours; download?: number; days?: number }
+
+const MONTH_DAYS = 30;
+const WORK_DAYS = 22; // 办公场景按每月工作日计
+const LIGHT_MAX_GB = 50; // “轻度”的上限口径
+const HEAVY_MIN_GB = 300; // “大流量”的起点口径
+
+const rateOf = (key: string) => {
+  const r = USAGE_RATES.find((x) => x.key === key);
+  if (!r) throw new Error(`/users/: USAGE_RATES 缺少 ${key}`);
+  return r;
+};
+const gbOf = (s: Scenario) => estimateMonthlyGB(s.hours, s.download ?? 0, s.days ?? MONTH_DAYS);
+const describe = (s: Scenario) => {
+  const parts = USAGE_RATES.filter((r) => (s.hours[r.key] ?? 0) > 0).map((r) => `${r.label.replace(/\s*\/\s*/g, '/')} ${s.hours[r.key]} 小时`);
+  const extra = s.download ? `；每月另有约 ${s.download} GB 下载` : '';
+  const days = s.days != null && s.days !== MONTH_DAYS ? `（按 ${s.days} 个工作日计）` : '';
+  const lead = /^[0-9A-Za-z]/.test(parts[0] ?? '') ? '每天 ' : '每天';
+  return `${lead}${parts.join('、')}${extra}${days}`;
+};
+
+// ---------- 六类按用量划分的人群：下限场景与上限场景 ----------
+const USAGE_AUDIENCES: { key: string; url: string; name: string; who: string; check: string; low: Scenario; high: Scenario }[] = [
+  {
+    key: 'students', url: '/users/students/', name: '学生用户',
+    who: '生活费按月到账，学期中在校、寒暑假在家，两段时间的用法差别明显。',
+    check: '年付小包每月给多少流量、从哪一天开始刷新；多人共用时流量是否共享。',
+    low: { label: '学期中', hours: { web: 2, music: 1, short: 0.5, v720: 1 } },
+    high: { label: '寒暑假', hours: { web: 3, music: 1, short: 1, v1080: 1.5 } },
+  },
+  {
+    key: 'light', url: '/users/light/', name: '轻度用户',
+    who: `每月用不到 ${LIGHT_MAX_GB} GB，或者一个月里只有零星几天会用。`,
+    check: '流量是否按月清零、套餐是否设有效期；别为用不完的额度预付太多。',
+    low: { label: '偶尔查资料', hours: { web: 1, music: 1 } },
+    high: { label: '每天都用但不多', hours: { web: 3, music: 1, short: 0.5, v720: 0.5 } },
+  },
+  {
+    key: 'heavy', url: '/users/heavy/', name: '大流量用户',
+    who: `多人或多台设备共用、长时间看高清视频或经常下载，每月流量在 ${HEAVY_MIN_GB} GB 上下甚至更多。`,
+    check: '倍率、是否限速、流量用完后的补充方式；用不满时的实际每 GB 成本。',
+    low: { label: '高清视频为主', hours: { web: 4, short: 1, v1080: 3 }, download: 30 },
+    high: { label: '多人共用加下载', hours: { web: 6, v1080: 3, v4k: 3 }, download: 200 },
+  },
+  {
+    key: 'video', url: '/users/video/', name: '影音用户',
+    who: '每天固定看一段时间视频，在意清晰度，使用多集中在晚间。',
+    check: '清晰度对用量的影响、晚间时段的表现；流媒体能否观看只能以实测为准。',
+    low: { label: '每晚看一集', hours: { v1080: 1 } },
+    high: { label: '每晚连看几集', hours: { v1080: 3 } },
+  },
+  {
+    key: 'work', url: '/users/work/', name: '办公用户',
+    who: '以工作日白天为主：查资料、AI 工具、在线文档和视频会议。',
+    check: '白天时段的连通与延迟、客户端支持哪些系统、付款方式与退款条款。',
+    low: { label: '以网页和 AI 工具为主', hours: { web: 6, music: 2, meeting: 0.5 }, days: WORK_DAYS },
+    high: { label: '全天远程加大文件', hours: { web: 8, music: 2, meeting: 4 }, download: 100, days: WORK_DAYS },
+  },
+  {
+    key: 'everyday', url: '/users/everyday/', name: '日常用户',
+    who: '刷网页、看短视频、听音乐，偶尔追剧，没有特别的线路或地区要求。',
+    check: '当月没用完的流量通常不结转；先用一个月核对实际用量，再决定要不要升档。',
+    low: { label: '平常的一天', hours: { web: 2, music: 1, short: 1, v1080: 0.5 } },
+    high: { label: '看得多一些', hours: { web: 3, music: 1, short: 1.5, v1080: 1 } },
+  },
+];
+
+// ---------- 预算档：在常规月付与年付小包中，找出能覆盖该用量、折合月费最低的一条 ----------
+const coverPool = regularOffers.filter(
+  (o) => o.monthlyGB != null && o.perMonth != null && ((o.type === 'cycle' && o.cycle === 'monthly') || o.type === 'annual-small'),
+);
+if (coverPool.length === 0) throw new Error('/users/: 没有可用于估算预算档的报价');
+const cover = (needGB: number): OfferRow | null =>
+  coverPool
+    .filter((o) => (o.monthlyGB as number) >= needGB)
+    .sort((a, b) => (a.perMonth as number) - (b.perMonth as number) || a.price - b.price)[0] ?? null;
+const bandOf = (o: OfferRow | null) => (o && o.perMonth != null ? BUDGET_BANDS.find((b) => b.key === budgetBand(o.perMonth as number)) ?? null : null);
+const payNote = (o: OfferRow) => (o.type === 'annual-small' ? `年付小包，一次付 ${fmtCNY(o.price)}` : '可按月付');
+
+const audiences = USAGE_AUDIENCES.map((a) => {
+  const lowGB = gbOf(a.low);
+  const highGB = gbOf(a.high);
+  const lowCover = cover(lowGB);
+  const highCover = cover(highGB);
+  return { ...a, lowGB, highGB, lowCover, highCover, lowBand: bandOf(lowCover), highBand: bandOf(highCover) };
+});
+const allLow = Math.min(...audiences.map((a) => a.lowGB));
+const allHigh = Math.max(...audiences.map((a) => a.highGB));
+// 下限用量能用年付小包覆盖的人群数；上限用量所需的最低折合月费区间
+const lowBySmallPack = audiences.filter((a) => a.lowCover?.type === 'annual-small').length;
+const highMonthlyCovers = audiences.map((a) => a.highCover).filter((o): o is OfferRow => o != null && o.type !== 'annual-small');
+const highNeedsMonthly = highMonthlyCovers.length;
+const highMonthlyPrices = highMonthlyCovers.map((o) => o.price);
+// 同一类人按下限与按上限选档，一年支出相差的倍数（两端落在同一条报价上的不计）
+const YEAR_MONTHS = 12;
+const yearCostOf = (o: OfferRow) => (o.perMonth != null ? o.perMonth * YEAR_MONTHS : o.price);
+const yearGaps = audiences
+  .filter((a) => a.lowCover != null && a.highCover != null && a.lowCover.offerId !== a.highCover.offerId)
+  .map((a) => yearCostOf(a.highCover as OfferRow) / yearCostOf(a.lowCover as OfferRow));
+
+// ---------- 第七类：小众品牌（不按用量划分，只给出本站资料的现状） ----------
+const noBenchmark = summaries.filter((s) => !s.hasBenchmark).length;
+// 与 /users/niche/ 的第三个条件同一口径：资料未提及退款，或写明未见 / 未公布正式政策
+const noRefundPolicy = brands.filter((b) => {
+  const cat = brandFacts(b).refund;
+  return cat === 'unknown' || (cat === 'none' && /未见|未公布/.test(b.support['退款'] ?? ''));
+}).length;
+const TOTAL_GROUPS = audiences.length + 1;
+
+// ---------- 正文用到的数字 ----------
+const monthlyPrices = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'monthly').map((o) => o.price);
+if (monthlyPrices.length === 0) throw new Error('/users/: 没有常规月付报价');
+const minMonthly = Math.min(...monthlyPrices);
+// 折合月费落在最低预算档的报价是否全部为年付小包（决定正文的说法，不写死结论）
+const lowestBand = BUDGET_BANDS[0];
+const lowestBandOffers = regularOffers.filter((o) => o.perMonth != null && o.perMonth < lowestBand.max);
+const lowestBandAllSmall = lowestBandOffers.length > 0 && lowestBandOffers.every((o) => o.type === 'annual-small');
+const rateList = USAGE_RATES.map((r) => `${r.label}约 ${r.gbPerHour} GB`).join('，');
+const v1080 = rateOf('v1080');
+const v4k = rateOf('v4k');
+const fourKTimes = round(v4k.gbPerHour / v1080.gbPerHour, 1);
+
+// ---------- 30 秒自测（静态判断清单） ----------
+const quiz: { q: string; url: string; go: string }[] = [
+  { q: '在校学生，生活费按月发，寒暑假和学期中的用法不一样。', url: '/users/students/', go: '学生用户' },
+  { q: `一个月里只有零星几天会用，或者估下来每月不到 ${LIGHT_MAX_GB} GB。`, url: '/users/light/', go: '轻度用户' },
+  { q: '每天看视频一小时以上，而且在意清晰度。', url: '/users/video/', go: '影音用户' },
+  { q: '主要在工作日白天用：查资料、AI 工具、视频会议。', url: '/users/work/', go: '办公用户' },
+  { q: `全家或多台设备共用一个套餐，每月流量在 ${HEAVY_MIN_GB} GB 上下或更多。`, url: '/users/heavy/', go: '大流量用户' },
+  { q: '以上都不太像：就是刷网页、看短视频，偶尔追剧。', url: '/users/everyday/', go: '日常用户' },
+  { q: '已经看中一个公开资料不多的品牌，想知道下单前该查什么。', url: '/users/niche/', go: '小众品牌' },
+];
+---
+<Base path="/users/">
+  <p slot="lead">
+    选机场套餐之前，先判断自己属于哪一类用法，再去看对应的专题页。本页把需求分成 {TOTAL_GROUPS} 类：前 {audiences.length} 类按典型月用量划分，估算值从约 {round(allLow, 0)} GB 到约 {round(allHigh, 0)} GB 不等；最后一类针对公开资料较少的品牌。卡片上的每个用量都由下方写明的时长假设算出，可以逐项核对。
+  </p>
+
+  <Section title={`${TOTAL_GROUPS} 类使用需求`} id="audiences" desc="每张卡片给出典型月用量、覆盖这一用量所需的最低折合月费与对应预算档，以及这类用户最该核对的套餐条件。">
+    <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {audiences.map((a) => (
+        <li class="min-w-0">
+          <article class="card h-full flex flex-col gap-3" data-audience={a.key}>
+            <h3 class="!text-[18px]"><a href={a.url} class="text-navy">{a.name}</a></h3>
+            <p class="small">{a.who}</p>
+            <dl class="grid gap-2 text-[14px]">
+              <div>
+                <dt class="xs muted">典型月用量（估算）</dt>
+                <dd class="stat-value">约 {round(a.lowGB, 0)}–{round(a.highGB, 0)} GB</dd>
+              </div>
+              <div>
+                <dt class="xs muted">覆盖该用量的最低折合月费与预算档</dt>
+                <dd>
+                  {a.lowCover && a.lowBand && (
+                    <span class="block">{a.highCover?.offerId === a.lowCover.offerId ? '下限与上限用量' : '下限用量'}：<span class="price">{fmtCNY(a.lowCover.perMonth, 2)}</span>/月<span class="xs muted">（{payNote(a.lowCover)}）</span>，属于 <a href={a.lowBand.url}>{a.lowBand.label}</a> 档</span>
+                  )}
+                  {a.highCover && a.highBand && a.highCover.offerId !== a.lowCover?.offerId && (
+                    <span class="block">上限用量：<span class="price">{fmtCNY(a.highCover.perMonth, 2)}</span>/月<span class="xs muted">（{payNote(a.highCover)}）</span>，属于 <a href={a.highBand.url}>{a.highBand.label}</a> 档</span>
+                  )}
+                  {(!a.lowCover || !a.highCover) && <span class="block muted">部分用量超出当前资料中月付套餐的最大流量，未给出金额。</span>}
+                </dd>
+              </div>
+              <div>
+                <dt class="xs muted">最该核对的条件</dt>
+                <dd>{a.check}</dd>
+              </div>
+            </dl>
+            <p class="mt-auto pt-1"><a href={a.url} class="btn btn-ghost w-full sm:w-auto">看{a.name}指南</a></p>
+          </article>
+        </li>
+      ))}
+      <li class="min-w-0">
+        <article class="card h-full flex flex-col gap-3" data-audience="niche">
+          <h3 class="!text-[18px]"><a href="/users/niche/" class="text-navy">小众品牌</a></h3>
+          <p class="small">已经看中某个公开资料不多的品牌，想知道下单之前该查什么。</p>
+          <dl class="grid gap-2 text-[14px]">
+            <div>
+              <dt class="xs muted">典型月用量</dt>
+              <dd>不按用量划分，用量请参照其余 {audiences.length} 类。</dd>
+            </div>
+            <div>
+              <dt class="xs muted">本站资料现状</dt>
+              <dd>{brands.length} 家品牌里，{noBenchmark} 家暂无任何实测记录，{noRefundPolicy} 家的资料里查不到正式的退款政策。</dd>
+            </div>
+            <div>
+              <dt class="xs muted">预算档</dt>
+              <dd>没有固定档位，建议从 <a href="/budget/">预算规划</a> 里能按月付的套餐起步。</dd>
+            </div>
+            <div>
+              <dt class="xs muted">最该核对的条件</dt>
+              <dd>退款表述、能否先按月购买、本站有没有该品牌的实测记录。</dd>
+            </div>
+          </dl>
+          <p class="mt-auto pt-1"><a href="/users/niche/" class="btn btn-ghost w-full sm:w-auto">看小众品牌研究</a></p>
+        </article>
+      </li>
+    </ul>
+    <p class="xs muted mt-3">
+      折合月费取自 {DATA_DATE} 的资料标价，只在常规月付与年付小包两种付法中比较；年付小包需要一次付清全年费用，折合月费只用来对应预算档。
+    </p>
+  </Section>
+
+  <Section title="30 秒自测：我是哪类用户" id="self-check" desc="从上往下看，最先符合的那一条就是你的主要类型；同时符合两条也很常见，处理办法见本页末尾。">
+    <ol class="grid gap-3 md:grid-cols-2">
+      {quiz.map((x, i) => (
+        <li class="card card-tight flex items-start gap-3 min-w-0">
+          <span class="tag num shrink-0 mt-1" aria-hidden="true">{i + 1}</span>
+          <div class="min-w-0 flex flex-col gap-2">
+            <p>{x.q}</p>
+            <p><a href={x.url} class="btn btn-ghost">去看{x.go}</a></p>
+          </div>
+        </li>
+      ))}
+    </ol>
+  </Section>
+
+  <Section title="典型用量是怎么估出来的" id="assumptions">
+    <div class="prose">
+      <p>
+        卡片上的“典型月用量”不是统计结果，本站没有用户行为数据。它是把一组写明的使用时长，乘以每小时流量参考值得到的估算。参考值全站统一，按每小时计：{rateList}。算法是“每天小时数 × 每小时流量 × 天数”，办公场景按 {WORK_DAYS} 个工作日算，其余按 {MONTH_DAYS} 天算。
+      </p>
+      <p>
+        每类人群各给一个下限场景和一个上限场景，假设全部列在下表。清晰度对结果影响很大：同样的观看时长，4K 的用量约为 1080p 的 {fourKTimes} 倍。你的习惯和表里不一样时，可以到 <a href="/knowledge/traffic/">流量需求估算</a> 页把时长改成自己的数字。
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>各类人群的用量假设与估算结果 · 每小时流量取自全站统一参考值 · 估算值仅供选档参考</caption>
+      <thead>
+        <tr>
+          <th scope="col">人群</th>
+          <th scope="col">下限场景的假设</th>
+          <th scope="col" class="n">估算月用量</th>
+          <th scope="col">上限场景的假设</th>
+          <th scope="col" class="n">估算月用量</th>
+        </tr>
+      </thead>
+      <tbody>
+        {audiences.map((a) => (
+          <tr>
+            <td class="lead md:whitespace-nowrap" data-label="人群"><a href={a.url}>{a.name}</a></td>
+            <td data-label="下限假设" class="small max-md:text-left">{a.low.label}：{describe(a.low)}</td>
+            <td class="n md:whitespace-nowrap" data-label="下限月用量">约 {a.lowGB} GB</td>
+            <td data-label="上限假设" class="small max-md:text-left">{a.high.label}：{describe(a.high)}</td>
+            <td class="n md:whitespace-nowrap" data-label="上限月用量">约 {a.highGB} GB</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        卡片里的预算一栏这样得出：在常规月付和年付小包两种付法里，找出每月流量不少于该用量、折合月费最低的一条报价，再看它落在哪个预算档。需要留意的是，{lowestBandAllSmall ? `折合月费低于 ${lowestBand.max} 元的 ${lowestBandOffers.length} 条报价都是年付小包，下单时要一次付清全年` : `折合月费低于 ${lowestBand.max} 元的报价多数要一次付清较长的周期`}；当前资料里，常规套餐能直接按月付的最低金额是 {fmtCNY(minMonthly)}（限时活动档不计在内）。两种口径的差别见 <a href="/articles/monthly-equivalent-vs-actual-payment/">折合月费与实际付款</a>。
+      </p>
+      <p>
+        把 {audiences.length} 类放在一起看，有两点值得注意。其一，{lowBySmallPack} 类人群的下限用量用年付小包就能覆盖，但这只对用量常年偏低的人成立。{highNeedsMonthly > 0 && `其二，一旦按上限用量准备，就有 ${highNeedsMonthly} 类人群要买常规月付档，所需的最低月付在 ${fmtCNY(Math.min(...highMonthlyPrices))} 到 ${fmtCNY(Math.max(...highMonthlyPrices))} 之间。`}{yearGaps.length > 0 && `同一类人按下限还是按上限选档，一年的支出相差约 ${round(Math.min(...yearGaps), 1)} 到 ${round(Math.max(...yearGaps), 1)} 倍。`}所以先弄清自己更接近哪一端，比急着比较品牌更要紧。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="分类之后怎么用" id="how-to-use">
+    <div class="prose">
+      <p>
+        分类只是起点，一个人同时符合两类是常有的事：学生到了假期更接近影音用户，办公用户下班后也会追剧。遇到这种情况，按用量更高的那一类选档位，按自己最在意的那一类核对条款。比如白天开会、晚上看剧的人，流量照影音用户的估算准备，条款照办公用户的清单去查。
+      </p>
+      <p>
+        估算和实际用量总会有出入。视频清晰度自动切换、系统和应用在后台更新、几台设备同时在线，都会让月底的数字偏离预想。比较稳妥的做法是头一个月先买能按月付的档位，月底到客户端或用户中心看实际用了多少，再决定升档、降档，还是换成更长的周期。各专题页反复建议“先月付”，原因就在这里。
+      </p>
+      <p>
+        如果你更习惯从价格出发，可以直接去 <a href="/budget/">预算规划</a> 按每月能花多少钱筛选；想按步骤走完整个决定过程，<a href="/guide/">选购指南</a> 里有需求匹配工具；头一回买机场、对流量和周期这些概念还不熟，先看 <a href="/beginners/">新手入门</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Faq owner="/users/" />
+</Base>

@@ -1,0 +1,317 @@
+---
+// /plans/ 回答“档位有何区别”：流量档、套餐类型、付款周期、权益差异 + 多套餐比较与灵活套餐筛选工具。
+// 品牌入门价总表在 /pricing/，本页不重复；每个流量档只列每 GB 成本靠前的 10 条。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import OfferTable from '../../components/OfferTable.astro';
+import Faq from '../../components/Faq.astro';
+import ClientData from '../../components/ClientData.astro';
+import PlanCompare from '../../components/tools/PlanCompare.astro';
+import FlexibleFinder from '../../components/tools/FlexibleFinder.astro';
+import { brands, plans, regularOffers, summaries, brandFacts, isLimited, DATA_DATE } from '../../lib/data.ts';
+import { CYCLES, savingVsMonthly, fmtCNY, fmtGB, fmtPerGB, fmtPct, round } from '../../lib/pricing.ts';
+
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+const names = (xs: string[]) => xs.join('、');
+const brandName = (id: string) => brands.find((b) => b.id === id)?.display ?? id;
+
+// ---------- 流量档位（按每月流量划分） ----------
+const TIER_DEFS = [
+  { key: 'entry', label: '入门档', min: 0, max: 150 },
+  { key: 'mid', label: '进阶档', min: 151, max: 400 },
+  { key: 'high', label: '高阶档', min: 401, max: 900 },
+  { key: 'heavy', label: '大流量档', min: 901, max: Infinity },
+];
+const monthly = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null && o.perGB != null);
+const tiers = TIER_DEFS.map((t) => {
+  const rows = monthly
+    .filter((o) => (o.monthlyGB as number) >= t.min && (o.monthlyGB as number) <= t.max)
+    .sort((a, b) => (a.perGB as number) - (b.perGB as number) || a.price - b.price);
+  const prices = rows.map((o) => o.price);
+  const perGBs = rows.map((o) => o.perGB as number);
+  const gbs = rows.map((o) => o.monthlyGB as number);
+  return {
+    ...t,
+    range: t.max === Infinity ? `每月 ${t.min} GB 及以上` : t.min === 0 ? `每月不超过 ${t.max} GB` : `每月 ${t.min}–${t.max} GB`,
+    rows,
+    count: rows.length,
+    brandCount: new Set(rows.map((o) => o.brandId)).size,
+    priceMin: rows.length ? minOf(prices) : null,
+    priceMax: rows.length ? maxOf(prices) : null,
+    perGBMin: rows.length ? minOf(perGBs) : null,
+    perGBMax: rows.length ? maxOf(perGBs) : null,
+    perGBMed: rows.length ? median(perGBs) : null,
+    gbMin: rows.length ? minOf(gbs) : null,
+    gbMax: rows.length ? maxOf(gbs) : null,
+  };
+}).filter((t) => t.count > 0);
+const LIST_LIMIT = 10;
+const firstTier = tiers[0];
+const lastTier = tiers[tiers.length - 1];
+
+// ---------- 基础档 → 进阶档：同一品牌相邻两档的变化 ----------
+const steps = brands
+  .map((b) => {
+    const ms = monthly.filter((o) => o.brandId === b.id).sort((x, y) => x.price - y.price);
+    if (ms.length < 2) return null;
+    const [a, c] = ms;
+    return { brand: b, a, c, gbMult: (c.monthlyGB as number) / (a.monthlyGB as number), priceMult: c.price / a.price, cheaperPerGB: (c.perGB as number) < (a.perGB as number) };
+  })
+  .filter((s): s is NonNullable<typeof s> => s != null);
+const stepCheaper = steps.filter((s) => s.cheaperPerGB).length;
+const exStep = [...steps].sort((x, y) => x.a.price - y.a.price)[0] ?? null;
+const exExtraGB = exStep ? (exStep.c.monthlyGB as number) - (exStep.a.monthlyGB as number) : 0;
+const exExtraCost = exStep ? exStep.c.price - exStep.a.price : 0;
+
+// 线路随档位或套餐类型变化的品牌（只依据资料文字）
+const cyclePlansAll = plans.filter((p) => p.type === 'cycle' && !isLimited(p));
+const lineByTier = brands.filter((b) => b.network.lineTypeDetail.some((d) => {
+  const head = d.split(/[：:]/)[0].trim();
+  return head.length >= 2 && cyclePlansAll.some((p) => p.brandId === b.id && p.name.startsWith(head));
+}));
+const lineByType = brands.filter((b) => !lineByTier.includes(b) && /套餐为|轻量版为|年付.*为/.test(b.network.lineType ?? ''));
+// 其余品牌：资料对全部周期套餐只给了一种线路描述；其中各档可选付款周期不一致的单独点名
+const singleLineBrands = brands.filter((b) => !lineByTier.includes(b) && !lineByType.includes(b));
+const singleLineCount = singleLineBrands.length;
+const cycleKeysVary = singleLineBrands
+  .filter((b) => new Set(cyclePlansAll.filter((p) => p.brandId === b.id).map((p) => Object.keys(p.prices).sort().join(','))).size > 1)
+  .map((b) => b.display);
+
+// ---------- 权益：哪些不随档位变化 ----------
+const unlimitedDevices = brands.filter((b) => brandFacts(b).unlimitedDevices).length;
+// 资料把“不限设备”限定在周期套餐的品牌
+const devicePeriodOnly = brands.filter((b) => /周期套餐/.test(b.devices['设备数'] ?? '')).map((b) => b.display);
+const withMultiplier = brands.filter((b) => b.network.multiplier != null).length;
+const packDeviceLimit = [...new Set(plans.filter((p) => p.type === 'non-expiring' && /限\s*\d+\s*台/.test(p.note ?? '')).map((p) => p.brandId))].map(brandName);
+
+// ---------- 四种套餐类型 ----------
+// 与 regularOffers 口径一致：各类型都不含限时档（isLimited 只匹配“限时”，不会误伤“不限时”流量包）
+const typeInfo = (type: 'cycle' | 'annual-small' | 'non-expiring' | 'dedicated') => {
+  const ps = plans.filter((p) => p.type === type && !isLimited(p));
+  return { count: ps.length, brandCount: new Set(ps.map((p) => p.brandId)).size };
+};
+const tCycle = typeInfo('cycle');
+const tSmall = typeInfo('annual-small');
+const tPack = typeInfo('non-expiring');
+const tDed = typeInfo('dedicated');
+const limitedPlans = plans.filter((p) => isLimited(p));
+const smallOffers = regularOffers.filter((o) => o.type === 'annual-small' && o.monthlyGB != null);
+const smallGBs = smallOffers.map((o) => o.monthlyGB as number);
+const smallPrices = smallOffers.map((o) => o.price);
+const packOffers = regularOffers.filter((o) => o.type === 'non-expiring' && o.totalGB != null);
+const packGBs = packOffers.map((o) => o.totalGB as number);
+const packPrices = packOffers.map((o) => o.price);
+
+// ---------- 付款周期覆盖 ----------
+const cycleMatrix = CYCLES.map((c) => {
+  const ps = cyclePlansAll.filter((p) => p.prices[c.key] != null);
+  const ratios = c.key === 'monthly' ? [] : ps.filter((p) => p.prices.monthly != null).map((p) => savingVsMonthly(p.prices.monthly as number, p.prices[c.key] as number, c.months).ratio);
+  return { ...c, planCount: ps.length, brandCount: new Set(ps.map((p) => p.brandId)).size, ratioMin: ratios.length ? minOf(ratios) : null, ratioMax: ratios.length ? maxOf(ratios) : null };
+});
+const monthlyRow = cycleMatrix.find((c) => c.key === 'monthly')!;
+const annualRow = cycleMatrix.find((c) => c.key === 'annual')!;
+const semiRow = cycleMatrix.find((c) => c.key === 'semiannual')!;
+const widestCycle = [...cycleMatrix].sort((a, b) => b.planCount - a.planCount)[0];
+// 列出两年付或三年付具体价格的品牌（两种周期合并统计）
+const longBrands = brands.filter((b) => cyclePlansAll.some((p) => p.brandId === b.id && CYCLES.some((c) => c.months > 12 && p.prices[c.key] != null))).map((b) => b.display);
+// 资料提到长周期但未列出具体价格的品牌
+const notedNoPrice = brands.filter((b) => {
+  const keys = new Set(cyclePlansAll.filter((p) => p.brandId === b.id).flatMap((p) => Object.keys(p.prices)));
+  const note = b.cycleNotes.join('');
+  return (/两年付|二年付|三年付/.test(note) && !keys.has('biennial') && !keys.has('triennial')) || (/季付|年付/.test(note) && keys.size === 1 && keys.has('monthly'));
+});
+const maxTiers = maxOf(summaries.map((s) => s.tiers));
+const minTiers = minOf(summaries.map((s) => s.tiers));
+---
+<Base path="/plans/">
+  <p slot="lead">
+    本页不比谁便宜，而是把套餐拆开看：{brands.length} 家品牌的 {plans.length} 个套餐分成哪几类、流量档位之间差多少、哪些付款周期可选。常规周期套餐共 {tCycle.count} 个，按每月流量分为 {tiers.length} 组（{names(tiers.map((t) => t.label))}），每月流量从 {fmtGB(firstTier.gbMin)} 到 {fmtGB(lastTier.gbMax)}。
+  </p>
+
+  <ClientData />
+
+  <Section title="按每月流量划分的档位" id="traffic-tiers" desc={`统计范围：常规周期套餐的月付报价，共 ${monthly.length} 条，不含限时档与独享定制 · 数据日期 ${DATA_DATE}`}>
+    <table class="dtable">
+      <caption>各流量档位的套餐数量、月付区间与每 GB 成本区间（档位由本站按每月流量划分，并非品牌方命名）</caption>
+      <thead>
+        <tr>
+          <th scope="col">档位</th>
+          <th scope="col">划分标准</th>
+          <th scope="col" class="n">套餐数</th>
+          <th scope="col" class="n">涉及品牌</th>
+          <th scope="col" class="n">月付区间</th>
+          <th scope="col" class="n">每GB成本区间</th>
+          <th scope="col" class="n">每GB成本中位数</th>
+        </tr>
+      </thead>
+      <tbody>
+        {tiers.map((t) => (
+          <tr>
+            <td class="lead" data-label="档位"><a href={`#tier-${t.key}`}>{t.label}</a></td>
+            <td data-label="划分标准">{t.range}</td>
+            <td class="n" data-label="套餐数">{t.count}</td>
+            <td class="n" data-label="涉及品牌">{t.brandCount} 家</td>
+            <td class="n" data-label="月付区间">{fmtCNY(t.priceMin)}–{fmtCNY(t.priceMax)}</td>
+            <td class="n" data-label="每GB成本区间">{fmtPerGB(t.perGBMin).replace('/GB', '')}–{fmtPerGB(t.perGBMax)}</td>
+            <td class="n" data-label="每GB成本中位数">{fmtPerGB(t.perGBMed)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        从上到下，月付金额逐档升高，每 GB 成本的中位数则从{firstTier.label}的 {fmtPerGB(firstTier.perGBMed)} 降到{lastTier.label}的 {fmtPerGB(lastTier.perGBMed)}。这是套餐定价里普遍的规律：流量买得越多，单价越低。但各档的每 GB 区间互相重叠，同一档内不同品牌的差距有时比相邻两档之间还大，所以选定档位之后仍然值得横向比较。
+      </p>
+      <p>
+        每个品牌的常规档位数在 {minTiers} 到 {maxTiers} 个之间。下面每档列出每 GB 成本靠前的 {LIST_LIMIT} 条月付报价；这个排序只反映名义单价，没有考虑线路、节点和你的实际用量。
+      </p>
+    </div>
+    {tiers.map((t) => (
+      <div class="mt-8" id={`tier-${t.key}`}>
+        <h3 class="mb-2">{t.label}：{t.range}</h3>
+        <p class="small muted mb-3">
+          共 {t.count} 个套餐，来自 {t.brandCount} 家品牌；月付 {fmtCNY(t.priceMin)}–{fmtCNY(t.priceMax)}，每月流量 {fmtGB(t.gbMin)}–{fmtGB(t.gbMax)}。
+        </p>
+        <OfferTable
+          rows={t.rows}
+          cols={['brand', 'plan', 'traffic', 'price', 'perGB']}
+          limit={LIST_LIMIT}
+          caption={`${t.label}月付报价 · 按每 GB 成本从低到高排序${t.count > LIST_LIMIT ? `，仅列前 ${LIST_LIMIT} 条（共 ${t.count} 条）` : ''} · 数据日期 ${DATA_DATE}`}
+        />
+      </div>
+    ))}
+  </Section>
+
+  <Section title="基础档与进阶档差在哪里" id="basic-vs-advanced">
+    <div class="prose">
+      <h3>主要差别是流量</h3>
+      <p>
+        把每个品牌月付价最低的两档放在一起看（共 {steps.length} 家有两档以上）：第二档的流量是入门档的 {round(minOf(steps.map((s) => s.gbMult)), 1)} 到 {round(maxOf(steps.map((s) => s.gbMult)), 1)} 倍，价格是 {round(minOf(steps.map((s) => s.priceMult)), 1)} 到 {round(maxOf(steps.map((s) => s.priceMult)), 1)} 倍。其中 {stepCheaper} 家的第二档每 GB 成本低于入门档。
+      </p>
+      {exStep && (
+        <p>
+          以月付价最低的 {exStep.brand.display} 为例：「{exStep.a.planName}」每月 {fmtGB(exStep.a.monthlyGB)}、月付 {fmtCNY(exStep.a.price)}，合 {fmtPerGB(exStep.a.perGB)}；升到「{exStep.c.planName}」是每月 {fmtGB(exStep.c.monthlyGB)}、月付 {fmtCNY(exStep.c.price)}，合 {fmtPerGB(exStep.c.perGB)}。多付的 {fmtCNY(exExtraCost)} 换来多出的 {fmtGB(exExtraGB)}，这部分增量流量合 {fmtPerGB(exExtraCost / exExtraGB)}。如果每月本来就用不完 {fmtGB(exStep.a.monthlyGB)}，升档多出来的流量到期清零，单价再低也只是多花钱。
+        </p>
+      )}
+      <p>
+        判断要不要升档，关键是使用率：实际用量除以套餐流量。使用率长期偏低时，名义单价没有意义，这一点在 <a href="/articles/traffic-utilization-and-value/">流量使用率与性价比</a> 中有完整推导；不清楚自己每月用多少，可以先到 <a href="/knowledge/traffic/">流量需求估算</a> 估一个数。
+      </p>
+      <h3>线路是否随档位变化</h3>
+      <p>
+        {singleLineCount > 0 && `${brands.length} 家中有 ${singleLineCount} 家的资料对所有周期套餐只写了一种线路描述，这些品牌的档位之间，资料写明的差别只有流量和价格${cycleKeysVary.length > 0 ? `（${names(cycleKeysVary)} 各档可选的付款周期也不一样）` : ''}。`}
+        {lineByTier.length > 0
+          ? `按档位分别写明线路的有 ${lineByTier.length} 家：${names(lineByTier.map((b) => `${b.display}（${b.network.lineTypeDetail.join('；')}）`))}。${lineByTier.length === 1 ? '对这个品牌来说' : '在这类品牌里'}，升档买到的不只是流量，入门档的线路也不能用高档位的描述来理解。`
+          : '当前资料中没有品牌按档位分别写明线路。'}
+      </p>
+      {lineByType.length > 0 && (
+        <>
+          <p>另有 {lineByType.length} 家的线路随套餐类型不同，而不是随流量档位不同，资料原文如下：</p>
+          <ul>
+            {lineByType.map((b) => <li><strong>{b.display}：</strong>{b.network.lineType}</li>)}
+          </ul>
+          <p>这些都是品牌资料的原文描述，本站没有逐档验证；线路的实际表现请看带日期和时段的 <a href="/reviews/">实测档案</a>。</p>
+        </>
+      )}
+      <h3>通常不随档位变化的权益</h3>
+      <p>
+        设备数、倍率、客户端这几项一般是品牌级的规则。{unlimitedDevices === brands.length ? `${brands.length} 家的资料都写明不限设备数` : `${brands.length} 家中有 ${unlimitedDevices} 家的资料写明不限设备数`}{devicePeriodOnly.length > 0 && `（其中 ${names(devicePeriodOnly)} 注明这一条针对周期套餐）`}，{withMultiplier} 家写了节点倍率说明。例外主要出现在周期套餐之外：
+        {packDeviceLimit.length > 0 ? `${names(packDeviceLimit)} 的一次性流量包按容量限制设备台数。` : '当前资料中没有发现按套餐限制设备数的情况。'}
+        各品牌的设备规则汇总在 <a href="/knowledge/device-limits/">设备限制</a> 页。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="四种套餐类型" id="plan-types" desc="同一个品牌往往同时卖几种形态的套餐，计价方式不同，不能混在一张表里直接比。">
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="card min-w-0">
+        <h3 class="mb-1">周期套餐</h3>
+        <p class="small muted mb-2">{tCycle.count} 个 · {tCycle.brandCount} 家品牌</p>
+        <p class="small">每月发放固定流量，没用完的到重置日清零，可按月、季、半年或年购买。本页的流量档位只按这一类划分。</p>
+        <p class="small mt-2"><a href="/plans/monthly/">只看月付套餐</a></p>
+      </div>
+      <div class="card min-w-0">
+        <h3 class="mb-1">年付小包</h3>
+        <p class="small muted mb-2">{tSmall.count} 个 · {tSmall.brandCount} 家品牌</p>
+        <p class="small">只能按年购买的小流量套餐，每月 {fmtGB(minOf(smallGBs))}–{fmtGB(maxOf(smallGBs))}，一次实付 {fmtCNY(minOf(smallPrices))}–{fmtCNY(maxOf(smallPrices))}。折合月费低，但没有月付选项。</p>
+        <p class="small mt-2"><a href="/plans/annual/">年付套餐成本研究</a></p>
+      </div>
+      <div class="card min-w-0">
+        <h3 class="mb-1">不限时流量包</h3>
+        <p class="small muted mb-2">{tPack.count} 个 · {tPack.brandCount} 家品牌</p>
+        <p class="small">一次买断 {fmtGB(minOf(packGBs))}–{fmtGB(maxOf(packGBs))} 的总流量，实付 {fmtCNY(minOf(packPrices))}–{fmtCNY(maxOf(packPrices))}，不按月重置，用完为止。没有周期，也就没有“月费”。</p>
+        <p class="small mt-2"><a href="/plans/non-expiring/">不限时流量套餐清单</a></p>
+      </div>
+      <div class="card min-w-0">
+        <h3 class="mb-1">独享定制</h3>
+        <p class="small muted mb-2">{tDed.count} 个 · {tDed.brandCount} 家品牌</p>
+        <p class="small">独立带宽、专属 IP 或业务专线，面向固定 IP 与跨境业务等特定用途，价格远高于共享套餐，本站不把它纳入比较与排序。</p>
+        <p class="small mt-2"><a href="/pricing/#excluded">价格区间见价格对比页</a></p>
+      </div>
+    </div>
+    <div class="prose mt-6">
+      <p>
+        四类之间的区别不在“贵或便宜”，而在钱和流量的对应关系：周期套餐买的是每个月的额度，用不完清零；年付小包把 12 个月的小额度打包预付；不限时流量包买的是一个总量，用得慢就用得久；独享定制买的是专属资源。
+        {limitedPlans.length > 0 && `此外，资料中还有 ${limitedPlans.length} 个标注为限时开放的档位（${names(limitedPlans.map((p) => `${brandName(p.brandId)}「${p.name}」`))}），是否可购买以品牌结算页为准，本站的统计与工具都不包含它。`}
+      </p>
+      <p>
+        低频使用的人常在年付小包和不限时流量包之间犹豫，两者的取舍放在 <a href="/users/light/">轻度使用用户</a> 页讨论；流量重置日与套餐有效期是两回事，容易混淆，可参考 <a href="/articles/validity-vs-traffic-reset/">有效期与流量重置的区别</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="付款周期覆盖情况" id="cycle-matrix" desc="统计对象为常规周期套餐；“较连续月付少付”是同一套餐该周期价格相对按月连续购买同样月数的差额比例。">
+    <table class="dtable">
+      <caption>各付款周期有多少品牌、多少套餐列出了价格 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">付款周期</th><th scope="col" class="n">周期月数</th><th scope="col" class="n">列出价格的品牌</th><th scope="col" class="n">列出价格的套餐</th><th scope="col" class="n">较连续月付少付</th></tr>
+      </thead>
+      <tbody>
+        {cycleMatrix.map((c) => (
+          <tr>
+            <td class="lead" data-label="付款周期">{c.label}</td>
+            <td class="n" data-label="周期月数">{c.months}</td>
+            <td class="n" data-label="列出价格的品牌">{c.brandCount} 家</td>
+            <td class="n" data-label="列出价格的套餐">{c.planCount} 个</td>
+            <td class="n" data-label="较连续月付少付">{c.ratioMin != null && c.ratioMax != null ? (c.ratioMin === c.ratioMax ? fmtPct(c.ratioMin) : `${fmtPct(c.ratioMin)}–${fmtPct(c.ratioMax)}`) : <span class="muted">—</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {widestCycle.key === 'monthly' ? '月付是覆盖面最广的周期，' : ''}{monthlyRow.planCount === cyclePlansAll.length ? `全部 ${monthlyRow.planCount} 个常规周期套餐（${monthlyRow.brandCount} 家品牌）都有月付价` : `${monthlyRow.brandCount} 家品牌的 ${monthlyRow.planCount} 个常规套餐列出了月付价`}；列出年付价的是 {annualRow.brandCount} 家、{annualRow.planCount} 个套餐，半年付只有 {semiRow.brandCount} 家。
+        {longBrands.length > 0 ? `两年付、三年付的具体价格只在 ${longBrands.length} 家品牌（${names(longBrands)}）的资料中出现。` : '当前资料中没有品牌列出两年及以上周期的具体价格。'}
+        {notedNoPrice.length > 0 && `另有 ${names(notedNoPrice.map((b) => b.display))} 在资料中提到了更长周期或其折扣，但没有给出逐档价格，本站不做推算，表中未计入。`}
+      </p>
+      <p>
+        周期越长，折扣比例通常越大，预付的金额和承担的不确定性也越大。同一档位在不同周期下“流量相同、单价不同”，所以比较两个套餐时要先对齐周期：拿甲的年付折合月费去比乙的月付价，结论往往不成立。新用户一般建议先用短周期确认线路在自己的网络环境下可用，再考虑长周期，判断方法见 <a href="/articles/annual-plan-break-even/">年付回本点怎么算</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="多套餐并排比较" id="plan-compare" desc="从已收录的报价里任选几条并排查看实付金额、折合月费、流量与每 GB 成本。">
+    <PlanCompare title="选择要对照的报价" />
+    <div class="prose mt-6">
+      <p>
+        使用时建议让各栏的购买周期保持一致，或者至少留意“实付金额”一行：折合月费接近的两条报价，一次要付出的钱可能相差一个量级（年付是 {annualRow.months} 个月的钱一次付清）。一次性流量包没有周期，工具不会为它换算月费。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="灵活套餐筛选" id="flexible-finder" desc="按购买周期、套餐类型、流量范围和预算带筛选，找出不需要长期预付或不按月清零的方案。">
+    <FlexibleFinder title="设置筛选条件" />
+    <div class="prose mt-6">
+      <p>
+        “灵活”在这里指两件事：付款周期短（随时可停），或流量不按月清零（用多久自己决定）。前者对应月付与季付，后者对应不限时流量包。筛选结果只说明条件匹配，不代表推荐；首次购买前的核对项见 <a href="/articles/first-purchase-checklist/">首次购买检查清单</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Faq owner="/plans/" />
+</Base>

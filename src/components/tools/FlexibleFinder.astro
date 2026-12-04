@@ -1,0 +1,77 @@
+---
+// 灵活套餐筛选（归属页面 /plans/）：按类型、购买周期、流量范围、预算带筛选全部常规报价。
+import { CYCLES, BUDGET_BANDS } from '../../lib/pricing.ts';
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '灵活套餐筛选' } = Astro.props;
+const TYPES = [
+  { key: 'cycle', label: '周期套餐' },
+  { key: 'annual-small', label: '年付小包' },
+  { key: 'non-expiring', label: '不限时流量包' },
+];
+// 流量范围：周期类按每月流量，不限时流量包按总流量。边界：min < 流量 ≤ max；最高一档含下限。
+const T1 = 100, T2 = 300, T3 = 700;
+const RANGES = [
+  { key: 'r1', label: `${T1} GB 及以下`, min: '', max: String(T1), incMin: '', excMax: '' },
+  { key: 'r2', label: `${T1}–${T2} GB`, min: String(T1), max: String(T2), incMin: '', excMax: '' },
+  { key: 'r3', label: `${T2}–${T3} GB`, min: String(T2), max: String(T3), incMin: '', excMax: '1' },
+  { key: 'r4', label: `${T3} GB 及以上`, min: String(T3), max: '', incMin: '1', excMax: '' },
+];
+const cycleChips = [...CYCLES.map((c) => ({ key: c.key as string, label: c.label })), { key: 'once', label: '一次性' }];
+---
+<div class="card" data-tool="flexible-finder" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">四组条件可以任意组合，每组单选，默认不限。结果覆盖全部已收录的常规报价（一个套餐的每个购买周期算一条），不含独享定制与限时档。</p>}
+  <div class="grid gap-4 lg:grid-cols-2">
+    <div class="field">
+      <span class="label">套餐类型</span>
+      <div class="chips" role="group" aria-label="套餐类型">
+        <button type="button" class="chip min-h-[44px]" data-group="type" data-value="" aria-pressed="true">不限</button>
+        {TYPES.map((t) => <button type="button" class="chip min-h-[44px]" data-group="type" data-value={t.key} aria-pressed="false">{t.label}</button>)}
+      </div>
+    </div>
+    <div class="field">
+      <span class="label">购买周期</span>
+      <div class="chips" role="group" aria-label="购买周期">
+        <button type="button" class="chip min-h-[44px]" data-group="cycle" data-value="" aria-pressed="true">不限</button>
+        {cycleChips.map((c) => <button type="button" class="chip min-h-[44px]" data-group="cycle" data-value={c.key} aria-pressed="false">{c.label}</button>)}
+      </div>
+    </div>
+    <div class="field">
+      <span class="label">流量范围</span>
+      <div class="chips" role="group" aria-label="流量范围">
+        <button type="button" class="chip min-h-[44px]" data-group="range" data-value="" aria-pressed="true">不限</button>
+        {RANGES.map((r) => <button type="button" class="chip min-h-[44px]" data-group="range" data-value={r.key} data-min={r.min} data-max={r.max} data-inc-min={r.incMin || undefined} data-exc-max={r.excMax || undefined} aria-pressed="false">{r.label}</button>)}
+      </div>
+      {!compact && <span class="xs muted">周期套餐与年付小包按每月流量归档，不限时流量包按总流量归档；恰好 {T1} GB、{T2} GB 的归入较低一档，恰好 {T3} GB 的归入最高一档。</span>}
+    </div>
+    <div class="field">
+      <span class="label">预算带（按折合月费）</span>
+      <div class="chips" role="group" aria-label="预算带">
+        <button type="button" class="chip min-h-[44px]" data-group="band" data-value="" aria-pressed="true">不限</button>
+        {BUDGET_BANDS.map((b) => <button type="button" class="chip min-h-[44px]" data-group="band" data-value={b.key} aria-pressed="false">{b.label}</button>)}
+      </div>
+      {!compact && <span class="xs muted">不限时流量包没有月费，选择任一预算带后不会出现在结果里。</span>}
+    </div>
+  </div>
+  <div class="mt-4 flex flex-wrap items-end gap-3">
+    <label class="field w-full sm:w-64">
+      <span class="label">排序</span>
+      <select class="input" name="sort">
+        <option value="price">实付金额：从低到高</option>
+        <option value="perMonth">折合月费：从低到高</option>
+        <option value="perGB">每GB成本：从低到高</option>
+      </select>
+    </label>
+    <button type="button" class="btn btn-ghost" data-reset>重置条件</button>
+  </div>
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">正在读取本页的套餐数据；如果长时间没有变化，请确认浏览器已启用脚本。</p>
+  </div>
+  <div class="mt-3" data-more-wrap hidden>
+    <button type="button" class="btn btn-navy" data-more>显示更多</button>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/flexible-finder.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="flexible-finder"]').forEach(init);
+</script>

@@ -1,0 +1,246 @@
+[
+  {
+    "brandId": "lingdongyun",
+    "code": "ld888",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": "拂风、驭浪、破晓、凌霄四档周期套餐（含长周期）",
+    "excludes": "穿云、不限时流量包、至尊私人定制",
+    "limits": "新用户专享，限用一次",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "muguang",
+    "code": "mm88",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": "周期套餐",
+    "excludes": "年付轻量版",
+    "limits": "新用户专属折扣，一次性使用",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "weifeng",
+    "code": "weifeng90",
+    "discountText": "9 折",
+    "rate": 0.9,
+    "applies": "乘风、破风、御风",
+    "excludes": "清风、微风·不限时、信风·不限时、长风·不限时",
+    "limits": "仅限新用户首单，每个账号限用一次",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "flycat",
+    "code": "flycat888",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": "季付及以上周期套餐",
+    "excludes": "月付",
+    "limits": "新用户专享",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": []
+  },
+  {
+    "brandId": "dalaoyun",
+    "code": "dly888",
+    "discountText": "7 折",
+    "rate": 0.7,
+    "applies": "所有套餐",
+    "excludes": null,
+    "limits": "一次性使用",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": []
+  },
+  {
+    "brandId": "yinxingren",
+    "code": "yxr888",
+    "discountText": null,
+    "rate": null,
+    "applies": null,
+    "excludes": null,
+    "limits": "一次性使用，仅对新用户开放",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "laddercloud",
+    "code": "tzy888",
+    "discountText": null,
+    "rate": null,
+    "applies": null,
+    "excludes": null,
+    "limits": "新用户专属，下单时限用一次",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "flyv",
+    "code": "fly20",
+    "discountText": "8 折（例如入门方案月付折后约 ¥20）",
+    "rate": 0.8,
+    "applies": "入门、进阶、高端、商业四档周期套餐（含长周期）",
+    "excludes": "年付标准轻量版、不限时流量包、独享黄金专线",
+    "limits": "新用户首单专享，每个账号限用一次",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": []
+  },
+  {
+    "brandId": "wavenet",
+    "code": "lw888",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": null,
+    "excludes": null,
+    "limits": "新用户首单专享",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": []
+  },
+  {
+    "brandId": "wuyou",
+    "code": "wuyou666",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": null,
+    "excludes": "MINI 链接",
+    "limits": "新用户首单一次性优惠",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "firefly",
+    "code": "firefly",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": "Lite、Plus、Blaze、Nova",
+    "excludes": "年付版",
+    "limits": "新用户专享",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": []
+  },
+  {
+    "brandId": "rabbit",
+    "code": "rabbit",
+    "discountText": "9 折",
+    "rate": 0.9,
+    "applies": "普通版、进阶版、专业版、至尊版",
+    "excludes": "年付版限量款、年付加强专线",
+    "limits": "新用户专享",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": []
+  },
+  {
+    "brandId": "lingmao",
+    "code": "lingmao",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": "Small、Big",
+    "excludes": "年付小包",
+    "limits": "新用户首次购买可用，限用一次",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "globalcloud",
+    "code": "qq88",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": null,
+    "excludes": "独享私人专线节点",
+    "limits": "新用户专享折扣，一次性有效",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "kuajie",
+    "code": "kuajie",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": null,
+    "excludes": null,
+    "limits": "新用户专享",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": []
+  },
+  {
+    "brandId": "flashleap",
+    "code": "shanyue",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": "闪动、飞跃、瞬移、跃迁",
+    "excludes": "闪跃年付版",
+    "limits": "一次性优惠码，仅限新用户",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "sogo",
+    "code": "SOGO10000",
+    "discountText": "9 折",
+    "rate": 0.9,
+    "applies": null,
+    "excludes": null,
+    "limits": "新用户注册后首单限用一次",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "stardream",
+    "code": "nmw888",
+    "discountText": "9 折",
+    "rate": 0.9,
+    "applies": null,
+    "excludes": "贴心小包",
+    "limits": "新用户专享",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": []
+  },
+  {
+    "brandId": "lightspeed",
+    "code": "AMM",
+    "discountText": null,
+    "rate": null,
+    "applies": null,
+    "excludes": null,
+    "limits": "新用户专属，单账号限用一次",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  },
+  {
+    "brandId": "u1s1",
+    "code": "U1S1",
+    "discountText": "8 折",
+    "rate": 0.8,
+    "applies": null,
+    "excludes": "就是好用包",
+    "limits": "限新用户一次性使用",
+    "usage": "在结算页优惠码栏填写，实付金额以结算页显示为准",
+    "notes": [
+      "使用限制由站长于 2026-12-04 补充（品牌资料原文未注明）"
+    ]
+  }
+]

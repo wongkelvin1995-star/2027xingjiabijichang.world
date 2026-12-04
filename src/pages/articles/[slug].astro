@@ -1,0 +1,150 @@
+---
+// /articles/<slug>/ 原创文章页。
+// - Title / H1 / Description / Canonical 由注册表输出（注册表由文章 frontmatter 经 scripts/build-seo-registry.mjs 生成），本页不再渲染 H1。
+// - 文章正文只使用标明为假设值的示例数字；真实价格与实测数据由数据页从 data/*.json 生成，“数字说明”框指向这些页面。
+// - 页尾“延伸阅读”取 frontmatter links 中已登记的页面（锚文本用注册表 crumb），与 INTERNAL-LINKS.json 中文章的 related 相同，
+//   所以关闭 Base 默认的“相关页面”区块，避免同一组链接出现两次。
+import { getCollection, render, type CollectionEntry } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { SITE, meta, hasPage } from '../../lib/site.ts';
+import articleRegistry from '../../../seo-planning/ARTICLE-REGISTRY.json';
+
+export async function getStaticPaths() {
+  const entries = await getCollection('articles', ({ data }) => !data.draft);
+  return entries.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}
+
+interface Props {
+  entry: CollectionEntry<'articles'>;
+}
+const { entry } = Astro.props;
+const { data } = entry;
+const path = `/articles/${entry.id}/`;
+const m = meta(path);
+const { Content, headings } = await render(entry);
+
+const updated = data.updatedDate ?? data.publishDate;
+const toc = headings.filter((h) => h.depth === 2);
+
+// 分类锚点：与 /articles/ 列表页相同，按候选清单中分类首次出现的顺序编号
+const registryCats = [...new Set((articleRegistry as { articles: { articleId: number; category: string }[] }).articles.map((a) => a.category))];
+const catIndex = registryCats.indexOf(data.category);
+const catHref = catIndex >= 0 ? `/articles/#cat-${catIndex + 1}` : '/articles/';
+
+// 延伸阅读：只链接注册表中存在的页面
+const further = [...new Set(data.links)]
+  .filter((u) => u !== path && hasPage(u))
+  .map((u) => {
+    const pm = meta(u);
+    return { url: u, name: pm.crumb, desc: pm.description };
+  });
+
+// 同一分类下的其他已发布文章
+const siblings = (await getCollection('articles', ({ data: d }) => !d.draft))
+  .filter((e) => e.id !== entry.id && e.data.category === data.category && hasPage(`/articles/${e.id}/`))
+  .sort((a, b) => a.data.articleId - b.data.articleId);
+
+// Article 结构化数据：只用页面上可见的标题、摘要、日期与分类
+const org = { '@type': 'Organization', '@id': `${SITE.url}/#org`, name: SITE.name, url: `${SITE.url}/` };
+const articleLd: Record<string, unknown> = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  '@id': `${m.canonical}#article`,
+  headline: data.h1,
+  description: data.description,
+  datePublished: data.publishDate,
+  dateModified: updated,
+  inLanguage: SITE.lang,
+  articleSection: data.category,
+  author: org,
+  publisher: org,
+  mainEntityOfPage: m.canonical,
+  url: m.canonical,
+};
+---
+<Base path={path} ogType="article" showDataDate={false} related={false} schema={[articleLd]}>
+  <Fragment slot="lead">
+    <p>{data.description}</p>
+    <p class="xs muted mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <a href={catHref} class="tag no-underline hover:no-underline">{data.category}</a>
+      <span>发布日期 <time datetime={data.publishDate}>{data.publishDate}</time></span>
+      <span>最近更新 <time datetime={updated}>{updated}</time></span>
+    </p>
+  </Fragment>
+
+  <div class="wrap section">
+    <div class="grid gap-6 lg:grid-cols-12 lg:gap-10">
+      <aside class="min-w-0 lg:col-span-4 lg:order-2" aria-label="文章说明">
+        <div class="space-y-4 lg:sticky lg:top-24">
+          <div class="callout" role="note">
+            <p class="font-semibold text-navy">数字说明</p>
+            <p class="small mt-1">
+              文中示例使用的价格、流量、用量和测速等数字，都是为说明算法设定的假设值，不是任何品牌的报价或实测结果。已收录品牌的真实价格见 <a href="/pricing/">价格对比</a>，实测记录见 <a href="/reviews/">实测档案</a>；想代入自己的数字，可以用 <a href="/calculator/">成本计算器</a>。
+            </p>
+            {data.source && <p class="xs muted mt-2">内容来源：{data.source}</p>}
+          </div>
+          {toc.length > 1 && (
+            <nav class="card card-tight hidden lg:block" aria-label="本文目录">
+              <p class="font-semibold text-navy mb-2">本文目录</p>
+              <ol class="small list-decimal space-y-1.5 pl-5">
+                {toc.map((h) => <li><a href={`#${h.slug}`}>{h.text}</a></li>)}
+              </ol>
+            </nav>
+          )}
+        </div>
+      </aside>
+      <article class="min-w-0 lg:col-span-8 lg:order-1">
+        <div class="prose article-body">
+          <Content />
+        </div>
+      </article>
+    </div>
+  </div>
+
+  {further.length > 0 && (
+    <Section title="延伸阅读与数据页" id="further-reading" desc="本文涉及的概念，可以在下面这些页面结合本站收录的价格、条款与实测记录继续查看。">
+      <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {further.map((l) => (
+          <li>
+            <a href={l.url} class="card card-tight block h-full no-underline hover:no-underline hover:border-emerald">
+              <span class="font-semibold text-navy">{l.name}</span>
+              <span class="block xs muted mt-1 line-clamp-2">{l.desc}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )}
+
+  {siblings.length > 0 && (
+    <Section title={`同一主题的文章：${data.category}`} id="same-category">
+      <ul class="grid gap-3 sm:grid-cols-2">
+        {siblings.map((s) => (
+          <li class="card card-tight min-w-0">
+            <a href={`/articles/${s.id}/`} class="font-semibold">{s.data.h1}</a>
+            <p class="small muted mt-1">{s.data.description}</p>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )}
+
+  <div class="wrap section">
+    <a href="/articles/" class="btn btn-ghost">返回全部研究文章</a>
+  </div>
+</Base>
+
+<style>
+  /* 文章内的 Markdown 小表格：窄屏允许表头换行并收紧内边距，320px 宽度下不需要横向滚动 */
+  @media (max-width: 767.98px) {
+    .article-body :global(th),
+    .article-body :global(td) {
+      padding: 6px 8px;
+      font-size: 14px;
+    }
+    .article-body :global(th) {
+      white-space: normal;
+    }
+  }
+</style>

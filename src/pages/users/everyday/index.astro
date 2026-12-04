@@ -1,0 +1,211 @@
+---
+// /users/everyday/ 日常用户：普通使用的流量估算、100–200GB 档月付套餐、一年的花费区间、为什么不必一上来买大档。
+// 概念解释与首购清单在 /beginners/；用量假设的两个场景与 /users/ 总览页一致，修改时需同步。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, discounts, regularOffers, brandFacts, DATA_DATE, type OfferRow } from '../../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, budgetBand, effectiveCostPerGB, wastedCost, estimateMonthlyGB, fmtCNY, fmtGB, fmtPct, fmtPerGB, round } from '../../../lib/pricing.ts';
+
+type Hours = Record<string, number>;
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const describe = (h: Hours) => USAGE_RATES.filter((r) => (h[r.key] ?? 0) > 0).map((r) => `${r.label.replace(/\s*\/\s*/g, '/')} ${h[r.key]} 小时`).join('、');
+const gbOf = (o: OfferRow) => o.monthlyGB as number;
+
+// ---------- 用量假设（每天小时数） ----------
+const MONTH_DAYS = 30;
+const scenarios: { label: string; note: string; hours: Hours }[] = [
+  { label: '平常的一天', note: '刷网页和短视频，听听音乐，偶尔看一集剧', hours: { web: 2, music: 1, short: 1, v1080: 0.5 } },
+  { label: '看得多一些', note: '短视频和追剧的时间都更长', hours: { web: 3, music: 1, short: 1.5, v1080: 1 } },
+];
+const usage = scenarios.map((s) => ({ ...s, gb: estimateMonthlyGB(s.hours, 0, MONTH_DAYS) }));
+const baseGB = usage[0].gb;
+const moreGB = usage[1].gb;
+// 第一个场景里，视频类用途（短视频 + 各清晰度视频）占的比例
+const VIDEO_KEYS = ['short', 'v720', 'v1080', 'v4k'];
+const baseVideoGB = USAGE_RATES.filter((r) => VIDEO_KEYS.includes(r.key)).reduce((n, r) => n + (scenarios[0].hours[r.key] ?? 0) * r.gbPerHour * MONTH_DAYS, 0);
+const baseOtherGB = baseGB - baseVideoGB;
+
+// ---------- 100–200 GB 档的常规月付套餐，按月付金额从低到高 ----------
+const TIER_MIN = 100;
+const TIER_MAX = 200;
+const YEAR_MONTHS = 12;
+const monthly = regularOffers
+  .filter((o) => o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null)
+  .sort((a, b) => a.price - b.price || gbOf(b) - gbOf(a));
+const rows = monthly.filter((o) => gbOf(o) >= TIER_MIN && gbOf(o) <= TIER_MAX);
+if (rows.length === 0) throw new Error('/users/everyday/: 100–200GB 档没有月付套餐');
+const brandCount = new Set(rows.map((o) => o.brandId)).size;
+const prices = rows.map((o) => o.price);
+const perGBs = rows.map((o) => o.perGB).filter((v): v is number => v != null);
+const coverBase = rows.find((o) => gbOf(o) >= baseGB) ?? null;
+const coverMore = rows.find((o) => gbOf(o) >= moreGB) ?? null;
+// 同一月付金额下流量相差最大的一组（用于说明“价格相同、流量不同”）
+const byPrice = new Map<number, number[]>();
+for (const o of rows) byPrice.set(o.price, [...(byPrice.get(o.price) ?? []), gbOf(o)]);
+const samePrice = [...byPrice]
+  .map(([price, gbs]) => ({ price, count: gbs.length, min: minOf(gbs), max: maxOf(gbs) }))
+  .filter((g) => g.count >= 2 && g.max > g.min)
+  .sort((a, b) => b.max - b.min - (a.max - a.min))[0] ?? null;
+const tierBands = [...new Set(prices.map((p) => budgetBand(p)))].map((k) => BUDGET_BANDS.find((b) => b.key === k)).filter((b): b is (typeof BUDGET_BANDS)[number] => b != null);
+
+// ---------- 一年的花费 ----------
+const yearByMonthly = prices.map((p) => p * YEAR_MONTHS);
+const annualPairs = rows
+  .map((m) => {
+    const a = regularOffers.find((o) => o.planId === m.planId && o.cycle === 'annual') ?? null;
+    return a ? { m, a, ratio: (m.price * YEAR_MONTHS - a.price) / (m.price * YEAR_MONTHS) } : null;
+  })
+  .filter((p): p is NonNullable<typeof p> => p != null);
+const annualPrices = annualPairs.map((p) => p.a.price);
+const annualRatios = annualPairs.map((p) => p.ratio);
+const noAnnualCount = rows.length - annualPairs.length;
+
+// ---------- 买大一档的代价：按“平常的一天”的用量，对比本档与 300GB 级里月付最低的套餐 ----------
+const BIG_MIN = 250;
+const BIG_MAX = 400;
+const big = monthly.find((o) => gbOf(o) >= BIG_MIN && gbOf(o) <= BIG_MAX) ?? null;
+// 与 big 月付金额相同的同级套餐数（含它自己）；monthly 同价时流量多的在前，所以 big 是其中流量最多的
+const bigTies = big ? monthly.filter((o) => gbOf(o) >= BIG_MIN && gbOf(o) <= BIG_MAX && o.price === big.price).length : 0;
+const fit = coverBase;
+const oversize = fit && big
+  ? {
+      fitEff: effectiveCostPerGB(fit.price, gbOf(fit), baseGB),
+      bigEff: effectiveCostPerGB(big.price, gbOf(big), baseGB),
+      wasted: wastedCost(big.price, gbOf(big), baseGB),
+      extraMonth: big.price - fit.price,
+      useRate: baseGB / gbOf(big),
+    }
+  : null;
+// 升档的参考线：连续几个月用到本档流量的这个比例以上，再考虑升档
+const UPGRADE_RATIO = 0.8;
+
+// ---------- 条款现状（清单用） ----------
+const noCarry = brands.filter((b) => b.trafficRules.some((r) => /不结转/.test(r))).length;
+// 资料“第三方客户端”一栏写明不支持或不推荐的品牌数（归类取自 brandFacts：以该栏为准，该栏缺失时才看“订阅链接”）
+const ownClient = brands.filter((b) => brandFacts(b).thirdParty === 'no').length;
+const limitedCodes = discounts.filter((d) => /新用户|首单|一次/.test(d.limits ?? '')).length;
+
+// 本页目录（与下方各 Section 的 id 对应）
+const toc = [
+  { id: 'usage', label: '用量估算' },
+  { id: 'tier-list', label: `${TIER_MIN}–${TIER_MAX}GB 档套餐` },
+  { id: 'yearly-cost', label: '一年花费' },
+  { id: 'no-oversize', label: '别买大档' },
+  { id: 'checklist', label: '核对与误区' },
+];
+---
+<Base path="/users/everyday/">
+  <p slot="lead">
+    普通用户日常用机场，无非是刷网页、看短视频、听音乐、偶尔追剧，按本页的假设每月约 {round(baseGB, 0)}–{round(moreGB, 0)} GB，对应的是每月 {TIER_MIN}–{TIER_MAX} GB 这一档：{brandCount} 家品牌共 {rows.length} 个月付套餐，月付 {fmtCNY(minOf(prices))}–{fmtCNY(maxOf(prices))}，连续买一年是 {fmtCNY(minOf(yearByMonthly))}–{fmtCNY(maxOf(yearByMonthly))}。本页说明这一档怎么选，以及为什么不必一上来就买更大的。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={`#${t.id}`} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="日常使用机场大概要多少流量" id="usage" desc={`按每天的使用时长估算，每月按 ${MONTH_DAYS} 天计。`}>
+    <table class="dtable">
+      <caption>日常用户的 {usage.length} 组用量假设 · 每小时流量取自全站统一参考值 · 估算值仅供选档参考</caption>
+      <thead>
+        <tr><th scope="col">场景</th><th scope="col">每天的使用假设</th><th scope="col" class="n">估算月流量</th></tr>
+      </thead>
+      <tbody>
+        {usage.map((s) => (
+          <tr>
+            <td class="lead" data-label="场景">{s.label}<span class="xs muted block font-normal">{s.note}</span></td>
+            <td data-label="每天的假设" class="small max-md:text-left">{describe(s.hours)}</td>
+            <td class="n" data-label="估算月流量">约 {s.gb} GB</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        日常使用里，真正占流量的只有视频。以“{usage[0].label}”为例，一个月约 {fmtGB(baseGB)}，其中短视频和剧集合计 {fmtGB(round(baseVideoGB, 1))}，网页、社交和音乐加起来只有 {fmtGB(round(baseOtherGB, 1))}。所以这类用户估流量，不必纠结每天上网多久，数清楚每天看多长时间视频、用什么清晰度就够了。看得多一些的那组假设是 {fmtGB(moreGB)}，仍然在 {TIER_MAX} GB 以内。
+      </p>
+      <p>
+        如果你的视频时间明显更长，或者习惯看 4K，用量会很快超出这一档，那就更接近 <a href="/users/video/">影音用户</a>。反过来，每天只是查查资料、基本不看视频的，属于 <a href="/users/light/">轻度用户</a>，有更省的买法。想按自己的时长重算，可以用 <a href="/knowledge/traffic/">流量需求估算</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title={`日常够用的机场套餐：${TIER_MIN}–${TIER_MAX}GB 档`} id="tier-list" desc={`筛选条件：常规周期套餐的月付价，每月流量 ${TIER_MIN}–${TIER_MAX} GB。`}>
+    <OfferTable
+      rows={rows}
+      cols={['brand', 'plan', 'traffic', 'price', 'perGB']}
+      caption={`每月流量 ${TIER_MIN}–${TIER_MAX} GB 的常规月付套餐，按月付金额从低到高排序，相同时流量多的在前 · 共 ${rows.length} 条 · 数据日期 ${DATA_DATE}`}
+    />
+    <div class="prose mt-6">
+      <p>
+        这一档多是各家的入门档，价位很集中：{rows.length} 个套餐的月付在 {fmtCNY(minOf(prices))} 到 {fmtCNY(maxOf(prices))} 之间，每 GB 成本 {fmtPerGB(minOf(perGBs))} 到 {fmtPerGB(maxOf(perGBs))}。{samePrice && `价格相同，流量却未必相同：同样是月付 ${fmtCNY(samePrice.price)} 的 ${samePrice.count} 个套餐，流量从 ${fmtGB(samePrice.min)} 到 ${fmtGB(samePrice.max)} 不等，`}所以表里要把“流量”和“实付金额”两栏连起来看。
+        {coverBase && `按“${usage[0].label}”的用量，够用且月付最低的是 ${coverBase.brandName}「${coverBase.planName}」，${fmtGB(coverBase.monthlyGB)}、${fmtCNY(coverBase.price)}${coverMore ? '；' : '。'}`}{coverMore && `按“${usage[1].label}”的用量，${coverBase ? '则' : '够用且月付最低的'}是 ${coverMore.brandName}「${coverMore.planName}」，${fmtGB(coverMore.monthlyGB)}、${fmtCNY(coverMore.price)}。`}
+      </p>
+      <p>
+        月付最低不等于最合适。这张表只按价格和流量筛选，线路类型、客户端和退款条款都没有体现，需要点进品牌名去看各自的资料页。{tierBands.length > 0 && <>按预算档来分，这些套餐落在 {tierBands.map((b, i) => <>{i > 0 && ' 和 '}<a href={b.url}>{b.label}</a></>)} 的区间里，同价位还有哪些长周期报价，可以到对应的预算页对照。</>}
+      </p>
+    </div>
+  </Section>
+
+  <Section title="普通用户的机场预算：一年要花多少" id="yearly-cost">
+    <div class="grid gap-4 sm:grid-cols-3">
+      <div class="card stat">
+        <span class="stat-label">这一档的月付</span>
+        <span class="stat-value">{fmtCNY(minOf(prices))}–{fmtCNY(maxOf(prices))}</span>
+        <span class="xs muted">{rows.length} 个套餐</span>
+      </div>
+      <div class="card stat">
+        <span class="stat-label">连续月付 {YEAR_MONTHS} 个月</span>
+        <span class="stat-value">{fmtCNY(minOf(yearByMonthly))}–{fmtCNY(maxOf(yearByMonthly))}</span>
+        <span class="xs muted">可随时停，不预付</span>
+      </div>
+      {annualPrices.length > 0 && (
+        <div class="card stat">
+          <span class="stat-label">同档套餐的年付价</span>
+          <span class="stat-value">{fmtCNY(minOf(annualPrices))}–{fmtCNY(maxOf(annualPrices))}</span>
+          <span class="xs muted">{annualPairs.length} 个套餐有年付价，需一次付清</span>
+        </div>
+      )}
+    </div>
+    <div class="prose mt-6">
+      <p>
+        按月连续买，一年的花费就是月付乘以 {YEAR_MONTHS}，在 {fmtCNY(minOf(yearByMonthly))} 到 {fmtCNY(maxOf(yearByMonthly))} 之间。
+        {annualPairs.length > 0 && `表中 ${annualPairs.length} 个套餐另有年付价，一次实付 ${fmtCNY(minOf(annualPrices))}–${fmtCNY(maxOf(annualPrices))}，比连续月付少付 ${fmtPct(minOf(annualRatios))} 到 ${fmtPct(maxOf(annualRatios))}。`}{noAnnualCount > 0 && `其余 ${noAnnualCount} 个在资料中没有列出具体的年付金额。`}
+        对日常用户，这点差价不值得一开始就去争取：先按月买一两个月，确认用量和使用感受，再决定要不要换年付也不迟。两种付法到第几个月打平，可以在 <a href="/calculator/">成本计算器</a> 里代入具体套餐算。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="为什么不必一上来就买大档" id="no-oversize">
+    <div class="prose">
+      <p>
+        大档的名义单价更低，很容易让人觉得“多花一点，买个宽裕”。但当月用不完的流量通常留不到下个月，单价低的前提是用得掉。
+      </p>
+      {fit && big && oversize && (
+        <p>
+          拿数字来看。按“{usage[0].label}”的 {fmtGB(baseGB)} 用量：买 {fit.brandName}「{fit.planName}」，{fmtGB(fit.monthlyGB)}、月付 {fmtCNY(fit.price)}，名义 {fmtPerGB(fit.perGB)}，按实际用量算是 {fmtPerGB(oversize.fitEff)}。如果换成 {BIG_MIN}–{BIG_MAX} GB 这一级里月付最低的 {big.brandName}「{big.planName}」{bigTies > 1 && `（同为 ${fmtCNY(big.price)} 的共 ${bigTies} 个，这里取其中流量最多的）`}，{fmtGB(big.monthlyGB)}、月付 {fmtCNY(big.price)}，名义单价{(big.perGB ?? Infinity) < (fit.perGB ?? -Infinity) ? '降到了' : '是'} {fmtPerGB(big.perGB)}，可实际只用掉 {fmtPct(oversize.useRate)}，按用量算{oversize.bigEff != null && oversize.fitEff != null && oversize.bigEff > oversize.fitEff ? '反而' : ''}是 {fmtPerGB(oversize.bigEff)}。每月有约 {fmtCNY(oversize.wasted, 2)} 花在了没用到的流量上；和 {fit.brandName}「{fit.planName}」相比，每月多付 {fmtCNY(oversize.extraMonth)}，一年多付 {fmtCNY(oversize.extraMonth * YEAR_MONTHS)}。
+        </p>
+      )}
+      <p>
+        更合理的顺序是从够用的最小一档开始，让实际用量来决定要不要升。一个简单的参考线：连续两三个月都用到了套餐流量的 {fmtPct(UPGRADE_RATIO)} 以上，再升一档；偶尔一个月超出，补一次流量或者临时降一下清晰度，通常比常年多付一档的钱划算。使用率和划算程度的关系，<a href="/articles/traffic-utilization-and-value/">流量使用率如何影响性价比</a> 一文有更完整的讨论，价格低为什么不等于合适，见 <a href="/articles/why-cheapest-is-not-best-value/">便宜不等于划算</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="下单前核对的条款与常见误区" id="checklist">
+    <div class="prose">
+      <ul>
+        <li><strong>流量怎么重置。</strong>{noCarry} 家品牌的资料写明当月没用完的流量不结转；重置日有的按购买日算，有的按自然月算，月中下单要弄清头一个月怎么计。</li>
+        <li><strong>用什么客户端。</strong>{brands.length} 家里有 {ownClient} 家的资料对第三方客户端写的是不支持或不推荐，要确认品牌自己的客户端支持你的手机和电脑系统。</li>
+        <li><strong>能不能退。</strong>各家的退款表述差别很大，哪怕只买一个月，也值得先看一眼，见 <a href="/knowledge/refund/">退款与风险</a>。</li>
+        <li><strong>优惠码的条件。</strong>{discounts.length} 个优惠码里有 {limitedCodes} 个写明限新用户或只能用一次，这类码续费时用不上，长期的花费应按标价估算。</li>
+      </ul>
+      <p>
+        常见的误区有两个：一是只比月付金额，忽略了同价位下流量的差别；二是被“折合每月几块钱”吸引去买年付，却没注意那是要一次付清的年费，区别见 <a href="/articles/monthly-equivalent-vs-actual-payment/">折合月费与实际付款</a>。如果你是头一回购买，对周期、流量、倍率这些说法还不熟，建议先读 <a href="/beginners/">新手入门</a>，再回来对照上面的表格。
+      </p>
+    </div>
+  </Section>
+</Base>

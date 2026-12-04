@@ -1,0 +1,11 @@
+---
+// 把工具所需的精简套餐数据嵌入页面（每页只放一次）。浏览器端用 src/tools/shared.ts 的 loadOffers() 读取。
+import { clientOffers, brands, discounts, DATA_DATE } from '../lib/data.ts';
+const payload = {
+  date: DATA_DATE,
+  offers: clientOffers(),
+  brands: brands.map((b) => ({ id: b.id, name: b.display, url: b.url, order: b.order, nodes: b.network.nodeCount, np: b.network.nodeCountPlus, protocol: b.network.protocol, line: b.network.lineType, devices: b.devices['设备数'] ?? null, refund: b.support['退款'] ?? null, thirdParty: b.devices['第三方客户端'] ?? null })),
+  discounts: discounts.map((d) => ({ b: d.brandId, code: d.code, rate: d.rate, text: d.discountText, applies: d.applies, excludes: d.excludes, limits: d.limits })),
+};
+---
+<script type="application/json" id="va-data" set:html={JSON.stringify(payload).replace(/</g, '\\u003c')} />

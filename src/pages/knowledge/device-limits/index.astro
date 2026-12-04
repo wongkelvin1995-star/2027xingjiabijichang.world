@@ -1,0 +1,204 @@
+---
+// /knowledge/device-limits/ 设备与账户限制：各品牌设备数、订阅链接、第三方客户端与支持系统原文，
+// “不限设备”的实际含义、按台数限制的流量包、客户端政策（品牌资料的说法）与多人共用的注意事项。
+// 账户安全、订阅链接外泄的防范放在 /knowledge/privacy/，本页只从“能在哪些设备上用、几个人用”的角度讲。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, plans, regularOffers, summaries, brandFacts, DATA_DATE, type Brand } from '../../../lib/data.ts';
+import { USAGE_RATES, estimateMonthlyGB, fmtGB, round } from '../../../lib/pricing.ts';
+
+const zh = (a: string, b: string) => a.localeCompare(b, 'zh-Hans-CN');
+const names = (xs: Brand[]) => xs.map((b) => b.display).join('、');
+const dev = (b: Brand, k: string): string | null => b.devices[k] ?? null;
+const STD_KEYS = new Set(['设备数', '支持系统', '使用方式', '订阅链接', '第三方客户端', '说明', '下载渠道']);
+const extras = (b: Brand) => Object.entries(b.devices).filter(([k]) => !STD_KEYS.has(k));
+
+// ---------- 订阅链接政策（按原文开头的说法归类） ----------
+type SubKey = 'provided' | 'ask' | 'discouraged' | 'withdrawn' | 'unstated';
+const SUB: { key: SubKey; label: string }[] = [
+  { key: 'provided', label: '提供订阅链接' },
+  { key: 'ask', label: '需询问客服' },
+  { key: 'discouraged', label: '不推荐使用' },
+  { key: 'withdrawn', label: '不提供' },
+  { key: 'unstated', label: '资料未注明' },
+];
+const subOf = (b: Brand): SubKey => {
+  const t = dev(b, '订阅链接') ?? '';
+  if (!t) return 'unstated';
+  if (/^(不提供|不对外发放|不再提供)/.test(t)) return 'withdrawn';
+  if (/不推荐/.test(t)) return 'discouraged';
+  if (/提供通用订阅|可用于/.test(t)) return 'provided';
+  return 'ask';
+};
+const subGroups = SUB.map((s) => ({ ...s, list: brands.filter((b) => subOf(b) === s.key).sort((x, y) => zh(x.display, y.display)) }));
+const subList = (k: SubKey) => subGroups.find((g) => g.key === k)?.list ?? [];
+const sWithdrawn = subList('withdrawn');
+const sDiscouraged = subList('discouraged');
+const sProvided = subList('provided');
+const sAsk = subList('ask');
+const tableRows = subGroups.flatMap((g) => g.list.map((b) => ({ b, label: g.label })));
+
+// ---------- 第三方客户端一栏 ----------
+type TpKey = 'yes' | 'discouraged' | 'no' | 'unstated';
+const tpOf = (b: Brand): TpKey => {
+  const t = dev(b, '第三方客户端') ?? '';
+  if (!t) return 'unstated';
+  if (/不支持/.test(t)) return 'no';
+  if (/不推荐/.test(t)) return 'discouraged';
+  if (/支持|可导入/.test(t)) return 'yes';
+  return 'unstated';
+};
+const tpYes = brands.filter((b) => tpOf(b) === 'yes');
+const tpDiscouraged = brands.filter((b) => tpOf(b) === 'discouraged');
+const tpNo = brands.filter((b) => tpOf(b) === 'no');
+const tpScored = brands.filter((b) => brandFacts(b).thirdParty === 'yes');
+// 评分口径（brandFacts.thirdParty）以“第三方客户端”一栏为准，该栏缺失时才参考“订阅链接”一栏；两者认定的品牌相同时不再单列
+const tpSame = tpScored.length > 0 && tpScored.length === tpYes.length && tpScored.every((b) => tpYes.includes(b));
+const tpYesSubDiscouraged = tpYes.filter((b) => subOf(b) === 'discouraged');
+const tpNeedsConfirm = tpYes.filter((b) => /客服/.test(dev(b, '第三方客户端') ?? ''));
+
+// ---------- 设备数 ----------
+const unlimited = brands.filter((b) => brandFacts(b).unlimitedDevices);
+const allUnlimited = unlimited.length === brands.length;
+const sharedPoolStated = brands.filter((b) => /共用|共享/.test(dev(b, '设备数') ?? ''));
+const cycleOnlyUnlimited = brands.filter((b) => /周期套餐/.test(dev(b, '设备数') ?? ''));
+
+// ---------- 按台数限制的一次性流量包 ----------
+const limitedPackPlans = plans.filter((p) => /限\s*\d+\s*台/.test(p.note ?? ''));
+const limitedPackRows = regularOffers.filter((o) => limitedPackPlans.some((p) => p.id === o.planId)).sort((a, b) => a.price - b.price);
+const limitedPackBrands = brands.filter((b) => limitedPackPlans.some((p) => p.brandId === b.id));
+
+// ---------- 支持系统 ----------
+const sys = (b: Brand) => dev(b, '支持系统') ?? '';
+const sysListed = brands.filter((b) => sys(b) !== '');
+const sysUnlisted = brands.filter((b) => sys(b) === '');
+const linux = brands.filter((b) => /Linux/i.test(sys(b)));
+const routers = brands.filter((b) => /路由/.test(`${sys(b)}${dev(b, '设备数') ?? ''}`));
+const minVersion = brands.filter((b) => /及以上/.test(sys(b)));
+const viaNextin = brands.filter((b) => /Nextin/.test(sys(b)));
+const extraNotes = brands.flatMap((b) => extras(b).map(([k, v]) => ({ b, k, v })));
+
+// ---------- 只用自家客户端：资料给出的理由与时间点 ----------
+const leakReason = brands.filter((b) => /外泄/.test(dev(b, '订阅链接') ?? ''));
+const leakPhrase = leakReason.map((b) => /(避免|防止)[^，。；]*/.exec(dev(b, '订阅链接') ?? '')?.[0] ?? null).find((x): x is string => x != null) ?? null;
+const policy = brands
+  .map((b) => ({ b, m: /(\d{4}\s*年\s*\d{1,2}\s*月)起/.exec(dev(b, '订阅链接') ?? '') }))
+  .filter((x): x is { b: Brand; m: RegExpExecArray } => x.m != null);
+const policyDates = [...new Set(policy.map((x) => x.m[1]))];
+const grandfathered = policy.filter((x) => /老用户原有订阅不受影响/.test(dev(x.b, '订阅链接') ?? ''));
+
+// ---------- 多人共用 ----------
+const sharingRules = brands.filter((b) => /多人|家人|共享账号|转借|出借|分享/.test([...Object.values(b.devices), ...b.deviceNotes, ...b.supportNotes].join('')));
+const familyAudience = brands.filter((b) => b.audience.some((a) => /家庭|团队/.test(a)));
+
+// ---------- 一个人能把共享流量用掉多少（假设值） ----------
+const v4k = (() => {
+  const r = USAGE_RATES.find((x) => x.key === 'v4k');
+  if (!r) throw new Error('/knowledge/device-limits/: USAGE_RATES 缺少 v4k');
+  return r;
+})();
+const FOURK_EVENING_HOURS = 3; // 假设：一个晚上连看 3 小时 4K
+const MONTH_DAYS = 30;
+const eveningGB = round(v4k.gbPerHour * FOURK_EVENING_HOURS, 1);
+const fourKMonth = estimateMonthlyGB({ v4k: FOURK_EVENING_HOURS }, 0, MONTH_DAYS);
+const entryGBs = summaries.map((s) => s.entry?.monthlyGB ?? null).filter((g): g is number => g != null);
+const modeEntry = [...new Set(entryGBs)].map((g) => ({ g, n: entryGBs.filter((x) => x === g).length })).sort((a, b) => b.n - a.n || a.g - b.g)[0] ?? null;
+---
+<Base path="/knowledge/device-limits/">
+  <p slot="lead">
+    {allUnlimited ? `${brands.length} 家品牌的资料都写明不限设备数` : `${brands.length} 家品牌中有 ${unlimited.length} 家写明不限设备数`}{cycleOnlyUnlimited.length > 0 && `（其中 ${cycleOnlyUnlimited.length} 家限定为周期套餐）`}，但“不限设备”不等于每台设备各有一份流量；客户端和订阅链接的规定反而差别很大，有 {sWithdrawn.length} 家不提供订阅链接。本页逐家对照这些原文，并说明多台设备、多个人共用时要注意什么。
+  </p>
+
+  <Section title="各品牌设备与客户端规定" id="device-table" desc="表中文字均摘自品牌资料；标为“资料未注明”的栏目只是资料里没有这一项，不能据此推断品牌没有相关规定。">
+    <ul class="grid gap-3 grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 mb-6">
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">写明不限设备数</span><span class="stat-value">{unlimited.length} / {brands.length}</span><span class="xs muted">{cycleOnlyUnlimited.length > 0 ? `其中 ${cycleOnlyUnlimited.length} 家限定为周期套餐` : '原文见下表'}</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">不提供订阅链接</span><span class="stat-value">{sWithdrawn.length} 家</span><span class="xs muted">另有 {sDiscouraged.length} 家不推荐使用</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">第三方客户端写明支持或可导入</span><span class="stat-value">{tpYes.length} 家</span><span class="xs muted">本站评分口径认定 {tpScored.length} 家</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">按台数限制的流量包</span><span class="stat-value">{limitedPackPlans.length} 个</span><span class="xs muted">来自 {limitedPackBrands.length} 家品牌</span></div></li>
+    </ul>
+    <table class="dtable">
+      <caption>{brands.length} 家品牌的设备数、订阅链接、第三方客户端与支持系统 · 按订阅链接政策分组，组内按品牌名称排序（不代表推荐顺序）· 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col">设备数</th><th scope="col">订阅链接</th><th scope="col">第三方客户端</th><th scope="col">支持系统</th></tr>
+      </thead>
+      <tbody>
+        {tableRows.map(({ b, label }) => (
+          <tr data-brand={b.id}>
+            <td class="lead md:whitespace-nowrap" data-label="品牌"><a href={b.url}>{b.display}</a><span class="xs muted block font-normal">{label}</span></td>
+            <td class="small max-md:text-left" data-label="设备数">{dev(b, '设备数') ?? <span class="muted">资料未注明</span>}</td>
+            <td class="small max-md:text-left" data-label="订阅链接">{dev(b, '订阅链接') ?? <span class="muted">资料未注明</span>}</td>
+            <td class="small max-md:text-left" data-label="第三方客户端">{dev(b, '第三方客户端') ?? <span class="muted">资料未注明</span>}</td>
+            <td class="small max-md:text-left" data-label="支持系统">
+              {dev(b, '支持系统') ?? <span class="muted">资料未注明</span>}
+              {extras(b).map(([k, v]) => <span class="xs muted block">{k}：{v}</span>)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Section>
+
+  <Section title="“不限设备”的实际含义" id="unlimited">
+    <div class="prose">
+      <p>
+        “不限设备”说的是一个账号可以同时在多少台设备上连接，而不是流量怎么分配。{sharedPoolStated.length > 0 && <>{sharedPoolStated.length} 家把这一点写得很直白：{sharedPoolStated.map((b) => `${b.display}写“${dev(b, '设备数')}”`).join('；')}。</>}其他品牌没有专门说明，但套餐的流量是按账号计的，设备越多，同一份流量消耗得越快。{cycleOnlyUnlimited.length > 0 && `另外，${names(cycleOnlyUnlimited)} 的原文把“不限”限定在周期套餐，其他类型的套餐是否同样不限，需要另看规定，下一节就是一个例子。`}
+      </p>
+      {modeEntry && (
+        <p>
+          一个人的用量就可能占掉一份入门流量的一大块。一个晚上连看 {FOURK_EVENING_HOURS} 小时 4K 视频约 {fmtGB(eveningGB)}，相当于入门档最常见的 {fmtGB(modeEntry.g)}（{modeEntry.n} 家品牌的最低一档是这个容量）的 {round((eveningGB / modeEntry.g) * 100, 0)}%；如果每晚都这样看，一个月约 {fmtGB(fourKMonth)}，是这一档的 {round(fourKMonth / modeEntry.g, 1)} 倍。所以设备数不设上限，并不意味着可以不看总量：几个人、几台设备共用时，先把各自的用量加起来再选档位，估算方法见 <a href="/knowledge/traffic/">流量需求估算</a>。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  {limitedPackRows.length > 0 && (
+    <Section title="按台数限制的一次性流量包" id="pack-limits" desc="周期套餐之外，一次性流量包可能另有设备上限。">
+      <OfferTable rows={limitedPackRows} cols={['brand', 'plan', 'traffic', 'price', 'perGB', 'note']} caption={`备注中写明限制设备台数的流量包 · 按实付金额从低到高排序 · 数据日期 ${DATA_DATE}`} />
+      <div class="prose mt-6">
+        <p>
+          {names(limitedPackBrands)}的 {limitedPackPlans.length} 个一次性流量包按容量限制设备台数：{limitedPackPlans.map((p) => `「${p.name}」${fmtGB(p.trafficGB)}，${p.note}`).join('；')}。容量越小，能同时用的设备越少，这和同一品牌周期套餐“不限设备”的规则不一样。打算一家人共用一个流量包的，要先看清台数上限。资料没有说明“台”指的是同时在线的设备还是绑定的设备，也没有写能否更换设备，购买前可以向客服问清。
+        </p>
+      </div>
+    </Section>
+  )}
+
+  <Section title="客户端、订阅链接与第三方软件" id="clients">
+    <div class="prose">
+      <p>
+        资料里和客户端相关的规定分两层。一层是品牌自己发布的客户端（资料中称为“官方客户端”），装好后用账号登录即可连接；另一层是订阅链接，也就是一串可以导入第三方软件的地址。现在 {sWithdrawn.length} 家不提供订阅链接，{sDiscouraged.length} 家不推荐使用{sProvided.length > 0 && `，${names(sProvided)} 仍写明提供通用订阅`}{sAsk.length > 0 && `，${names(sAsk)} 需要询问客服`}。
+      </p>
+      <p>
+        收紧订阅链接的理由，资料里写得很一致：{leakPhrase ? `“${leakPhrase}”` : '防止订阅外泄'}，共有 {leakReason.length} 家这样写。{policy.length > 0 && <>{policy.length} 家写明自 {policyDates.join('、')}起，新订单只能使用品牌客户端{grandfathered.length > 0 && `，其中 ${grandfathered.length} 家注明老用户原有订阅不受影响`}。</>}这是品牌一方的说法，本站无法核实收紧之后节点是否因此更通畅，但对消费者的影响是实实在在的，主要在兼容性上。
+      </p>
+      <ul>
+        <li>
+          <strong>第三方客户端：</strong>写明支持或可导入的有 {tpYes.length} 家（{names(tpYes)}）{tpNeedsConfirm.length > 0 && `，其中 ${names(tpNeedsConfirm)} 写明相关信息要通过客服确认`}；写不推荐的 {tpDiscouraged.length} 家，写不支持的 {tpNo.length} 家。{tpYesSubDiscouraged.length > 0 && `${names(tpYesSubDiscouraged)} 虽然允许导入，订阅链接一栏却写着不推荐使用。`}本站评分以“第三方客户端”一栏为准，该栏缺失时才参考订阅链接一栏，{tpSame ? `写明支持或可导入的这 ${tpScored.length} 家都按支持计分` : `按这个口径认定 ${tpScored.length} 家（${names(tpScored)}）`}；计分只反映资料的写法，能不能顺利导入，仍以购买前向客服问到的答复为准，规则见 <a href="/methodology/">评估标准</a>。
+        </li>
+        <li>
+          <strong>支持的系统：</strong>只能用品牌客户端时，能装在哪些设备上就取决于客户端。{sysListed.length} 家列出了支持系统，其中 {linux.length} 家包含 Linux，{routers.length} 家提到路由器或软路由，{minVersion.length} 家写了最低系统版本，{viaNextin.length} 家的 iOS 端要通过 Nextin 登录{sysUnlisted.length > 0 && `；${names(sysUnlisted)} 没有列出支持系统`}。{extraNotes.length > 0 && extraNotes.map((x) => `${x.b.display}另写“${x.k}：${x.v}”`).join('；') + '。'}
+        </li>
+        <li>
+          <strong>付款前对照：</strong>家里有电视盒子、路由器或较旧的系统版本，宜先在上表里找到对应的品牌原文；没写到的，直接问客服再下单。
+        </li>
+      </ul>
+    </div>
+  </Section>
+
+  <Section title="多人共用一个账号要考虑什么" id="sharing">
+    <div class="prose">
+      <p>
+        资料对设备数量写得很清楚，对“几个人用一个账号”却{sharingRules.length === 0 ? '没有一家专门说明是否允许' : `只有 ${names(sharingRules)} 有所提及`}。{familyAudience.length > 0 && `${familyAudience.length} 家把家庭或小团队列为适用人群（${names(familyAudience)}），也没有给出共用的具体规则。`}打算多人共用的，建议先想清楚四件事：
+      </p>
+      <ul>
+        <li><strong>条款：</strong>用户协议里有没有禁止转借或共享的规定，违反时是否可能被停用。资料没写的，以协议原文和客服答复为准。</li>
+        <li><strong>安全：</strong>共用通常意味着把登录密码交给别人，对方能看到订单和付款记录，也能改密码；转给对方的订阅链接，你也很难再控制它会被转到哪里。</li>
+        <li><strong>流量：</strong>所有人的用量都从同一份流量里扣，有人看了一晚 4K，其他人可能月底就不够用。事先约定各自的用法，或者干脆各买各的。</li>
+        <li><strong>排查：</strong>出现流量消耗异常、设备被挤下线这类问题时，多人共用很难判断是谁的设备引起的。</li>
+      </ul>
+      <p>
+        账号密码、订阅链接和付款信息的保护方法，见 <a href="/knowledge/privacy/">账户隐私与安全</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

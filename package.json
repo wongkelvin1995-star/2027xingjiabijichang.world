@@ -1,0 +1,36 @@
+{
+  "name": "value-airport-2027",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "description": "性价比机场 · Value Airport 2027 — 2027 年度机场综合消费决策门户",
+  "scripts": {
+    "dev": "astro dev",
+    "data": "node scripts/import-brands.mjs && node scripts/build-seo-registry.mjs",
+    "images": "node scripts/optimize-images.mjs",
+    "prebuild": "npm run data",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "audit": "node scripts/audit-site.mjs",
+    "test:calc": "node --test tests/unit/",
+    "test:e2e": "playwright test",
+    "verify": "npm run build && npm run audit && npm run test:calc",
+    "indexnow": "node scripts/indexnow.mjs"
+  },
+  "dependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.4.14",
+    "sharp": "^0.35.6",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

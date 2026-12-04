@@ -1,0 +1,14 @@
+---
+// 通用区块：<Section title="..." id="..." desc="...">内容</Section>；可用 slot="action" 放右上角链接
+interface Props { title: string; id?: string; desc?: string; level?: 2 | 3; class?: string; wrap?: boolean }
+const { title, id, desc, level = 2, class: cls = '', wrap = true } = Astro.props;
+const H = `h${level}` as 'h2' | 'h3';
+---
+<section class:list={[wrap && 'wrap', 'section', cls]} aria-labelledby={id ? `${id}-title` : undefined} id={id}>
+  <div class="section-head">
+    <H id={id ? `${id}-title` : undefined}>{title}</H>
+    <slot name="action" />
+  </div>
+  {desc && <p class="section-desc mb-4">{desc}</p>}
+  <slot />
+</section>

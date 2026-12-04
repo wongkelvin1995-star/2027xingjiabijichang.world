@@ -1,0 +1,107 @@
+---
+// /tools/ 智能消费工具中心：全部工具的总入口 + 个人套餐收藏清单（本页是 Shortlist 的归属页面）。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import ClientData from '../../components/ClientData.astro';
+import Shortlist from '../../components/tools/Shortlist.astro';
+import { regularOffers, offers, stats, priceHistory, benchmarks, DATA_DATE } from '../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES } from '../../lib/pricing.ts';
+
+interface ToolEntry { zh: string; en: string; group: string; answers: string; href?: string; where?: string; note?: string; search?: boolean }
+
+const snapshotCount = priceHistory.snapshots.length;
+const benchmarkCount = benchmarks.filter((t) => !t.pending).length;
+const dedicatedCount = offers.filter((o) => o.type === 'dedicated').length;
+const limitedCount = offers.filter((o) => o.limited && o.type !== 'dedicated').length;
+
+const tools: ToolEntry[] = [
+  { zh: '预算智能匹配', en: 'Smart Budget Finder', group: '预算与成本', answers: `每月愿意花这么多钱，能买到哪些套餐？按折合月费不超过预算筛选，可加每月流量下限或只看月付，并标出这个预算属于哪一档（共 ${BUDGET_BANDS.length} 档）。`, href: '/budget/#budget-finder', where: '预算规划' },
+  { zh: '每GB流量成本计算', en: 'Traffic Cost Calculator', group: '预算与成本', answers: '这个价格和流量，每 1 GB 合多少钱？填上真实用量后，还能看到没用完的流量对应多少金额。', href: '/calculator/#cost-calculator', where: '成本计算器' },
+  { zh: '年度使用成本计算', en: 'Annual Cost Calculator', group: '预算与成本', answers: '同一个套餐连续用一年，按月付、季付、半年付、年付分别要花多少？', href: '/calculator/#annual-cost', where: '成本计算器' },
+  { zh: '套餐比较', en: 'Plan Comparison Engine', group: '比较与筛选', answers: '几个具体套餐放在一起，价格、流量、周期和每 GB 成本差在哪里？', href: '/plans/#plan-compare', where: '套餐研究' },
+  { zh: '品牌比较', en: 'Brand Comparison Center', group: '比较与筛选', answers: '两到四家品牌在入门月付、最低每 GB 成本、年付最低实付、节点与线路、设备数和退款说明上有什么不同？', href: '/brands/#brand-compare', where: '品牌资料' },
+  { zh: '优惠价格计算', en: 'Discount Calculator', group: '优惠与流量', answers: '这张优惠码对我想买的套餐适用吗？适用的话折后实付多少？', href: '/knowledge/discounts/#discount-calc', where: '优惠与折扣' },
+  { zh: '每月流量需求估算', en: 'Traffic Demand Estimator', group: '优惠与流量', answers: `按每天的使用时长估算一个月大概需要多少 GB，覆盖 ${USAGE_RATES.length} 类常见用途和下载量。`, href: '/knowledge/traffic/#traffic-estimator', where: '流量需求' },
+  { zh: '消费需求匹配', en: 'Consumer Match Engine', group: '比较与筛选', answers: '选择用途、使用频率和付款偏好（可另填预算），估算每月大概需要多少流量，并给出建议重点看的套餐类型和符合条件的已收录报价。', href: '/guide/#match', where: '选购指南' },
+  { zh: '实测记录查询', en: 'Network Benchmark', group: '数据与方法', answers: `查看已收录的 ${benchmarkCount} 条实测记录。每条都注明来源类型、日期与时段；不同时段的读数不做名次比较。`, href: '/reviews/#network-benchmark', where: '实测档案' },
+  { zh: '价格档案', en: 'Price History Tracker', group: '数据与方法', answers: '某个品牌的入门月付和年付最低实付，在各次价格快照中分别是多少？', href: '/price-archive/#query', where: '价格档案', note: snapshotCount < 2 ? `价格档案积累中：目前只有 ${snapshotCount} 个快照，还不能比较变动。` : undefined },
+  { zh: '性价比分项评分', en: 'Value Score Engine', group: '数据与方法', answers: '各品牌在已评维度上的得分是怎样算出来的？可以对照原始数值和折算规则逐项核对，也可以填入自己的数字试算价格与单位成本两项。', href: '/methodology/#value-score', where: '评估标准' },
+  { zh: '月付与年付比较', en: 'Monthly vs Annual', group: '预算与成本', answers: '年付比月付省多少？要用满几个月才回本？按预计使用月数给出结论。', href: '/calculator/#monthly-vs-annual', where: '成本计算器' },
+  { zh: '灵活套餐筛选', en: 'Flexible Plan Finder', group: '比较与筛选', answers: '按套餐类型、购买周期、流量范围和预算带自由组合条件，符合的常规报价有哪些？可按实付金额、折合月费或每 GB 成本排序，只看月付或只看不限时流量包也能单独筛出。', href: '/plans/#flexible-finder', where: '套餐研究' },
+  { zh: '个人套餐收藏清单', en: 'Personal Plan Shortlist', group: '个人工具', answers: '把在各工具里看中的报价集中到一张表里对照，只保存在当前浏览器。', href: '#shortlist', where: '本页' },
+  { zh: '全站数据搜索', en: 'Smart Data Search', group: '个人工具', answers: '按品牌名、套餐名或页面关键词，快速找到对应的资料页、问答与文章。', search: true },
+];
+const groups = [...new Set(tools.map((t) => t.group))];
+const pageTools = tools.filter((t) => t.href && !t.href.startsWith('#'));
+const ownerPages = new Set(pageTools.map((t) => (t.href as string).split('#')[0]));
+---
+<Base path="/tools/">
+  <p slot="lead">
+    本站 {tools.length} 项消费工具的总入口。每项工具只回答一个具体问题，并固定放在与它最相关的页面上；下面列出各工具的用途和所在位置。本页同时是个人套餐收藏清单的所在页。
+  </p>
+
+  <ClientData />
+
+  <Section title="全部工具与所在页面" id="all-tools" desc={`共 ${tools.length} 项，分为${groups.join('、')} ${groups.length} 类。点击卡片底部的链接前往对应页面使用，全站搜索则在本页直接打开。`}>
+    <ul class="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+      {tools.map((t, i) => (
+        <li class="card flex flex-col gap-2 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="tag num">{String(i + 1).padStart(2, '0')}</span>
+            <span class="tag tag-emerald">{t.group}</span>
+          </div>
+          <h3 class="min-w-0">{t.zh}</h3>
+          <p class="xs muted -mt-1" lang="en">{t.en}</p>
+          <p class="small min-w-0">{t.answers}</p>
+          {t.note && <p class="small callout callout-warn">{t.note}</p>}
+          <div class="mt-auto pt-2">
+            {t.search ? (
+              <button type="button" class="btn btn-ghost w-full sm:w-auto" data-search-open aria-haspopup="dialog">打开全站搜索</button>
+            ) : (
+              <a class="btn btn-ghost w-full sm:w-auto" href={t.href}>{t.where === '本页' ? '查看本页的收藏清单' : `前往「${t.where}」页使用`}</a>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  </Section>
+
+  <Section title="个人套餐收藏清单" id="shortlist" desc="在预算匹配等工具的结果表里点“收藏”，报价会汇总到这里。">
+    <Shortlist title="我的收藏" />
+    <div class="prose mt-6">
+      <p>
+        收藏清单的作用是“先记下，再对照”。在不同页面看到合适的报价时不必反复来回翻，点一下收藏，最后回到这里把它们并排比较：同一行里有实付金额、折合月费、流量和每 GB 成本。清单不做合计，也不替你排序或推荐，表中顺序就是你加入的顺序。
+      </p>
+      <p>
+        清单数据只写入当前浏览器的本地存储，本站服务器不会收到任何内容，换一台设备或换一个浏览器不会同步。清单里记录的是报价的编号，显示的价格始终取自本页当前的数据（{DATA_DATE}）；如果日后某个套餐下架或调整，清单会提示有条目已找不到。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="这些工具共用同一份数据" id="shared-data">
+    <div class="prose">
+      <p>
+        涉及价格的筛选、比较和计算工具读取的是同一份套餐数据：{stats.brands} 家品牌、{stats.plans} 个套餐展开成的 {stats.offers} 条报价（一个套餐的每种购买周期算一条），数据日期为 {DATA_DATE}。其中 {dedicatedCount} 条独享定制报价和 {limitedCount} 条限时活动报价不参与筛选和比较：前者是按需定制的独享线路，和常规套餐不是同一类商品；后者能否买到取决于活动时间。工具实际使用的是其余 {regularOffers.length} 条常规报价。实测记录查询和价格档案另外读取已收录的实测记录与价格快照；性价比分项评分里的价格与单位成本两项，也由这份常规报价算出。
+      </p>
+      <p>
+        共用一份数据的好处是口径一致：你在预算匹配里看到的折合月费，和在成本计算器、收藏清单里看到的是同一个数字，不会因为换了工具而对不上。用到已收录价格的工具大多在结果区标出数据日期，每 GB 成本计算标在套餐选择框下方；全站搜索的结果不标日期，其中的价格也是同一日期的收录值。这个日期是资料导入的日期，不是你打开页面的时间，工具也不会显示任何“实时”状态。品牌调价之后、本站更新数据之前，工具里的价格可能与结算页不同，下单时请以结算页为准。
+      </p>
+      <h3>计算规则统一，口径分清</h3>
+      <p>
+        折合月费、每 GB 成本、年付回本月数、折后价这些计算，全站只有一套实现，页面上的静态表格与浏览器里的工具用的是同一组公式，具体定义见 <a href="/methodology/">评估标准</a>，数据的取得方式见 <a href="/data-sources/">数据来源</a>。有两条口径在所有工具里都保持一致：一是“实付金额”和“折合月费”分开显示，长周期的折合月费只是平摊值，购买时要一次付清；二是不限时流量包没有周期，不会被换算成月费：结果表里它的折合月费一栏标为“无周期”，或者在结果下方单独列出。
+      </p>
+      <h3>按问题选工具</h3>
+      <p>
+        如果还不知道从哪里开始，可以按这个顺序用：先用<a href="/knowledge/traffic/#traffic-estimator">流量需求估算</a>得到每月大概用量，再到<a href="/budget/#budget-finder">预算智能匹配</a>填入预算和流量下限，筛出候选并收藏；对候选逐个用<a href="/calculator/#cost-calculator">每 GB 成本计算</a>填上自己的真实用量，看实际单价；打算买长周期时，用<a href="/calculator/#monthly-vs-annual">月付与年付比较</a>确认回本月数；付款前到<a href="/knowledge/discounts/#discount-calc">优惠价格计算</a>核对优惠码是否适用。已经有明确候选的读者，可以直接跳到套餐比较或品牌比较。
+      </p>
+      <h3>工具能做什么，不能做什么</h3>
+      <ul>
+        <li>工具只做筛选和算术，结果完全由你的输入和已收录的数据决定，不包含用户评价、销量或任何主观打分。</li>
+        <li>流量估算使用的是每小时流量的近似参考值，只适合估一个量级，不能当作账单。</li>
+        <li>实测记录是特定日期、特定时段的读数，工具只负责展示和按条件查找，不代表长期表现，也不对不同时段的记录排名。</li>
+        <li>除本页的收藏清单和页头的全站搜索外，其余 {pageTools.length} 项工具分布在 {ownerPages.size} 个页面上，每项只在一个页面完整提供；首页的预算匹配和成本计算是简化入口，与完整版用的是同一套计算。</li>
+        <li>计算与筛选时的输入都只在浏览器内处理，不会提交到服务器，也不要求注册或登录。</li>
+      </ul>
+    </div>
+  </Section>
+</Base>

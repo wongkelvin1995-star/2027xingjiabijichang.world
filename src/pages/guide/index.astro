@@ -1,0 +1,306 @@
+---
+// /guide/ 机场消费与选购指南：面向已了解基本概念的读者。六步决策流程（估流量 → 定预算档 → 选套餐类型 →
+// 核对条款 → 看实测及其局限 → 先短后长）、用量 × 付款偏好的类型对照表、需求匹配工具（#match）与常见误区。
+// 概念解释在 /beginners/，本页不重复；对照表的类型规则与 ConsumerMatch（src/tools/consumer-match.ts）一致。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import ClientData from '../../components/ClientData.astro';
+import ConsumerMatch from '../../components/tools/ConsumerMatch.astro';
+import { brands, plans, discounts, regularOffers, summaries, benchmarks, brandFacts, stats, isLimited, DATA_DATE, type OfferRow } from '../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, estimateMonthlyGB, savingVsMonthly, breakEvenMonths, fmtCNY, fmtGB, fmtPerGB, fmtPct, round } from '../../lib/pricing.ts';
+
+const names = (xs: { display: string }[]) => xs.map((b) => b.display).join('、');
+const nums = (xs: (number | null | undefined)[]) => xs.filter((x): x is number => x != null && Number.isFinite(x));
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const span = (xs: number[], fmt: (n: number) => string) =>
+  xs.length === 0 ? '—' : minOf(xs) === maxOf(xs) ? fmt(minOf(xs)) : `${fmt(minOf(xs))}–${fmt(maxOf(xs))}`;
+const cny = (n: number) => fmtCNY(n);
+const rateOf = (key: string) => {
+  const r = USAGE_RATES.find((x) => x.key === key);
+  if (!r) throw new Error(`/guide/: USAGE_RATES 缺少 ${key}`);
+  return r;
+};
+
+const STEP_KEYS = ['traffic', 'budget', 'type', 'terms', 'tests', 'start'] as const;
+const stepNo = (k: (typeof STEP_KEYS)[number]) => STEP_KEYS.indexOf(k) + 1;
+const YEAR_MONTHS = 12;
+
+// ---------- 第 1 步：估算示例（假设值） ----------
+const EX_HOURS = { v1080: 1, web: 1 }; // 假设：每天 1 小时 1080p 视频 + 1 小时网页
+const EX_DAYS = 30;
+const exGB = estimateMonthlyGB(EX_HOURS, 0, EX_DAYS);
+const v1080 = rateOf('v1080');
+const web = rateOf('web');
+
+// ---------- 第 2 步：各预算档的常规报价数量 ----------
+const bandRows = BUDGET_BANDS.map((band) => {
+  const xs = regularOffers.filter((o) => o.band === band.key);
+  return { band, all: xs.length, monthly: xs.filter((o) => o.cycle === 'monthly').length, small: xs.filter((o) => o.type === 'annual-small').length };
+});
+const bandNoMonthly = bandRows.filter((r) => r.all > 0 && r.monthly === 0);
+
+// ---------- 第 3 步：三类套餐 ----------
+const monthlyOffers = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'monthly');
+const smallOffers = regularOffers.filter((o) => o.type === 'annual-small');
+const packOffers = regularOffers.filter((o) => o.type === 'non-expiring');
+const entries = summaries.map((s) => s.entry).filter((o): o is OfferRow => o != null);
+const entryPrices = entries.map((o) => o.price);
+const entryPerGB = nums(entries.map((o) => o.perGB));
+const smallGB = nums(smallOffers.map((o) => o.monthlyGB));
+const smallPerGB = nums(smallOffers.map((o) => o.perGB));
+const entrySmallOverlap = entryPerGB.length > 0 && smallPerGB.length > 0 && minOf(smallPerGB) <= maxOf(entryPerGB) && minOf(entryPerGB) <= maxOf(smallPerGB);
+const smallPrices = smallOffers.map((o) => o.price);
+const packGB = nums(packOffers.map((o) => o.totalGB));
+const packPrices = packOffers.map((o) => o.price);
+const packPerGB = nums(packOffers.map((o) => o.perGB));
+const packVsEntry = entryPerGB.length > 0 && packPerGB.length > 0 ? round(minOf(packPerGB) / maxOf(entryPerGB), 1) : null;
+
+// ---------- 第 4 步：条款 ----------
+const noRollover = brands.filter((b) => b.trafficRules.some((r) => /不结转/.test(r)));
+const refundSupported = brands.filter((b) => brandFacts(b).refund === 'supported');
+const appOnly = brands.filter((b) => /^(不提供|不对外发放|不再提供)/.test(b.devices['订阅链接'] ?? ''));
+const unlimitedDevices = brands.filter((b) => brandFacts(b).unlimitedDevices);
+const devicesCycleOnly = unlimitedDevices.filter((b) => /周期套餐/.test(b.devices['设备数'] ?? '')); // 设备数一栏只就周期套餐写明不限的品牌
+
+// ---------- 第 5 步：实测 ----------
+const done = benchmarks.filter((t) => !t.pending);
+const latencyPanels = done.filter((t) => t.kind === 'latency-panel');
+const panelSlots = new Set(latencyPanels.map((t) => t.testTime ?? '')).size;
+const bySource = [...new Set(done.map((t) => t.sourceType))].map((s) => ({ s, n: done.filter((t) => t.sourceType === s).length }));
+const noBench = brands.filter((b) => !done.some((t) => t.brandId === b.id));
+
+// ---------- 第 6 步：年付相对连续月付 ----------
+const annualPairs = plans
+  .filter((p) => p.type === 'cycle' && !isLimited(p) && p.prices.monthly != null && p.prices.annual != null)
+  .map((p) => {
+    const m = p.prices.monthly as number;
+    const a = p.prices.annual as number;
+    return { ratio: savingVsMonthly(m, a, YEAR_MONTHS).ratio, be: breakEvenMonths(m, a) };
+  });
+const ratios = annualPairs.map((x) => x.ratio);
+const bes = nums(annualPairs.map((x) => x.be));
+
+// ---------- 用量 × 付款偏好对照表（规则与 ConsumerMatch 一致） ----------
+const HEAVY_FROM = 300; // 本页对“大流量”的划分口径（GB/月），与 /knowledge/traffic/ 一致
+const minMonthlyGB = minOf(nums(monthlyOffers.map((o) => o.monthlyGB)));
+const maxSmallGB = smallGB.length > 0 ? maxOf(smallGB) : 0;
+const gbBetween = (o: OfferRow, lo: number, hi: number) => o.monthlyGB != null && o.monthlyGB > lo && o.monthlyGB < hi;
+const annualCycle = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'annual');
+const dailyMonthly = monthlyOffers.filter((o) => gbBetween(o, maxSmallGB, HEAVY_FROM));
+const dailyAnnual = annualCycle.filter((o) => gbBetween(o, maxSmallGB, HEAVY_FROM));
+const heavyMonthly = monthlyOffers.filter((o) => o.monthlyGB != null && o.monthlyGB >= HEAVY_FROM);
+const heavyAnnual = annualCycle.filter((o) => o.monthlyGB != null && o.monthlyGB >= HEAVY_FROM);
+const heavyAnnualPrices = heavyAnnual.map((o) => o.price);
+
+type Cell = { pick: string; data: string };
+const decision: { level: string; scope: string; monthly: Cell; prepay: Cell }[] = [
+  {
+    level: '偶尔用',
+    scope: '一个月里只有几天会用，用量起伏大',
+    monthly: { pick: '用到的那个月才买一个月，不用的月份不续费', data: `各家最低一档月付 ${span(entryPrices, cny)}` },
+    prepay: { pick: '不限时流量包优先，其次是年付小包', data: `流量包 ${packOffers.length} 个，${span(packGB, fmtGB)}，一次付 ${span(packPrices, cny)}` },
+  },
+  {
+    level: '轻度但稳定',
+    scope: `每月用量稳定，不超过 ${fmtGB(maxSmallGB)}`,
+    monthly: { pick: '入门月付档，流量会有富余', data: `月付最小一档也有 ${fmtGB(minMonthlyGB)}，用不完的部分照样付费` },
+    prepay: { pick: '年付小包', data: `${smallOffers.length} 个，每月 ${span(smallGB, fmtGB)}，按年一次付 ${span(smallPrices, cny)}` },
+  },
+  {
+    level: '日常使用',
+    scope: `每月 ${fmtGB(maxSmallGB)} 以上、不到 ${fmtGB(HEAVY_FROM)}`,
+    monthly: { pick: '对应档位的月付周期套餐', data: `${dailyMonthly.length} 条月付报价，${span(dailyMonthly.map((o) => o.price), cny)}` },
+    prepay: {
+      pick: '同一档的季付或年付',
+      data: `${dailyAnnual.length} 条年付报价，一次付 ${span(dailyAnnual.map((o) => o.price), cny)}，折合每月 ${span(nums(dailyAnnual.map((o) => o.perMonth)), cny)}`,
+    },
+  },
+  {
+    level: '大流量',
+    scope: `每月 ${fmtGB(HEAVY_FROM)} 及以上`,
+    monthly: {
+      pick: '大流量档月付，同档内按每GB成本比较',
+      data: `${heavyMonthly.length} 条月付报价，${span(heavyMonthly.map((o) => o.price), cny)}，流量单价 ${span(nums(heavyMonthly.map((o) => o.perGB)), fmtPerGB)}`,
+    },
+    prepay: { pick: '先按月用一段时间，再比较长周期', data: `${heavyAnnual.length} 条年付报价，一次付 ${span(heavyAnnualPrices, cny)}` },
+  },
+];
+
+// ---------- 常见误区的示例 ----------
+const NEAR_GAP = 1; // 示例口径：月付价相差不到 1 元
+const cheapestEntry = [...entries].sort((a, b) => a.price - b.price || (a.perGB ?? Infinity) - (b.perGB ?? Infinity))[0] ?? null;
+const nearMore = cheapestEntry
+  ? ([...entries]
+      .filter((o) => o.price > cheapestEntry.price && o.price - cheapestEntry.price < NEAR_GAP && (o.monthlyGB ?? 0) > (cheapestEntry.monthlyGB ?? 0))
+      .sort((a, b) => (b.monthlyGB ?? 0) - (a.monthlyGB ?? 0) || a.price - b.price)[0] ?? null)
+  : null;
+const cheapestSmall = [...smallOffers].sort((a, b) => a.price - b.price)[0] ?? null;
+const codeNoMonthly = discounts.filter((d) => /季付及以上/.test(d.applies ?? '') || /月付/.test(d.excludes ?? ''));
+const brandName = (id: string) => brands.find((b) => b.id === id)?.display ?? id;
+---
+<Base path="/guide/">
+  <p slot="lead">
+    这份指南写给已经了解基本概念、准备动手比较的人：按 {STEP_KEYS.length} 个步骤把一次购买决定走完，每一步都附上参考数字，其中第 {stepNo('traffic')} 步的流量示例按本站的每小时流量参考值估算，其余由 {brands.length} 家品牌的资料和 {regularOffers.length} 条常规报价算出；最后可以用需求匹配工具，按你的用途、频率、预算和付款偏好筛出候选套餐。
+  </p>
+  <ClientData />
+
+  <Section title={`${STEP_KEYS.length} 步走完一次购买决定`} id="steps" desc="每一步附一项参考数字，以及去哪里完成这一步。">
+    <p class="callout small mb-6">如果“折合月费”“不限时流量包”“倍率”这些说法还不熟悉，先读 <a href="/beginners/">新手入门</a>，本页不再重复解释概念。</p>
+    <ol class="grid gap-4 lg:grid-cols-2">
+      <li class="card min-w-0" id="step-traffic">
+        <div class="flex items-start gap-3">
+          <span class="tag num shrink-0 mt-1" aria-hidden="true">{stepNo('traffic')}</span>
+          <div class="min-w-0">
+            <h3 class="!text-[18px]">估算每月要用多少流量</h3>
+            <p class="mt-2">
+              按“每天各用途的小时数 × 每小时流量 × 每月使用天数，再加上下载量”来估。例如每天看 {EX_HOURS.v1080} 小时 1080p 视频（约 {v1080.gbPerHour} GB/小时）、浏览 {EX_HOURS.web} 小时网页（约 {web.gbPerHour} GB/小时），按 {EX_DAYS} 天算约 {fmtGB(exGB)}。同样一小时，视频的流量是网页的 {round(v1080.gbPerHour / web.gbPerHour, 0)} 倍，所以先弄清视频占了多少。几个人共用一个账号，就把每个人的用量加起来。
+            </p>
+            <p class="small mt-3"><a href="/knowledge/traffic/#traffic-estimator">用流量需求估算工具算一算</a></p>
+          </div>
+        </div>
+      </li>
+
+      <li class="card min-w-0" id="step-budget">
+        <div class="flex items-start gap-3">
+          <span class="tag num shrink-0 mt-1" aria-hidden="true">{stepNo('budget')}</span>
+          <div class="min-w-0">
+            <h3 class="!text-[18px]">定一个预算档</h3>
+            <p class="mt-2">预算按折合月费分成 {BUDGET_BANDS.length} 档，各档的报价构成差别很大：</p>
+            <ul class="list-disc pl-5 mt-2 space-y-1 small">
+              {bandRows.map((r) => (
+                <li><a href={r.band.url}>{r.band.label}</a>：{r.all} 条常规报价，其中月付 {r.monthly} 条</li>
+              ))}
+            </ul>
+            {bandNoMonthly.length > 0 && (
+              <p class="mt-2">
+                {bandNoMonthly.map((r) => `“${r.band.label}”这一档没有月付报价${r.small === r.all ? '，全部是年付小包' : `，其中年付小包 ${r.small} 条`}`).join('；')}。想按月付款，预算就要落在有月付报价的档里。
+              </p>
+            )}
+            <p class="small mt-3"><a href="/budget/">看各预算档能买到什么</a></p>
+          </div>
+        </div>
+      </li>
+
+      <li class="card min-w-0" id="step-type">
+        <div class="flex items-start gap-3">
+          <span class="tag num shrink-0 mt-1" aria-hidden="true">{stepNo('type')}</span>
+          <div class="min-w-0">
+            <h3 class="!text-[18px]">选套餐类型</h3>
+            <p class="mt-2">
+              周期套餐每月给一份流量、到期清零；年付小包每月 {span(smallGB, fmtGB)}，按年一次付 {span(smallPrices, cny)}；不限时流量包一次买断 {span(packGB, fmtGB)} 不等的总流量，用完为止。按流量全部用完计算单价，各家最低一档月付在 {span(entryPerGB, fmtPerGB)} 之间，年付小包在 {span(smallPerGB, fmtPerGB)}{entrySmallOverlap && '，两者的区间有重叠'}；流量包最低也要 {packPerGB.length > 0 ? fmtPerGB(minOf(packPerGB)) : '—'}{packVsEntry != null && `，是各家最低一档月付单价上限的 ${packVsEntry} 倍`}，多付的部分买的是“不过期”。用量稳定选周期套餐，用量小而稳定看年付小包，时有时无再考虑流量包。
+            </p>
+            <p class="small mt-3"><a href="/plans/">比较各类套餐</a> · <a href="/plans/non-expiring/">不限时流量包</a></p>
+          </div>
+        </div>
+      </li>
+
+      <li class="card min-w-0" id="step-terms">
+        <div class="flex items-start gap-3">
+          <span class="tag num shrink-0 mt-1" aria-hidden="true">{stepNo('terms')}</span>
+          <div class="min-w-0">
+            <h3 class="!text-[18px]">核对条款</h3>
+            <p class="mt-2">候选缩小之后，逐项核对价格表之外的条款：</p>
+            <ul class="list-disc pl-5 mt-2 space-y-1 small">
+              <li><a href="/knowledge/traffic-rules/">流量重置与结转</a>：{noRollover.length} 家写明当月没用完的流量不结转到下月。</li>
+              <li><a href="/knowledge/refund/">退款</a>：资料写明可以申请退款的只有 {refundSupported.length} 家。</li>
+              <li><a href="/knowledge/device-limits/">客户端与设备</a>：{appOnly.length} 家不提供订阅链接，只能用品牌客户端，先确认它支持你的设备。</li>
+              <li><a href="/knowledge/discounts/">优惠码</a>：先看适用档位和人群限制，再算折后价。</li>
+            </ul>
+          </div>
+        </div>
+      </li>
+
+      <li class="card min-w-0" id="step-tests">
+        <div class="flex items-start gap-3">
+          <span class="tag num shrink-0 mt-1" aria-hidden="true">{stepNo('tests')}</span>
+          <div class="min-w-0">
+            <h3 class="!text-[18px]">看实测记录，也看它的局限</h3>
+            <p class="mt-2">
+              本站目前有 {stats.benchmarks} 条完整的实测记录，覆盖 {stats.brandsWithBenchmark} 家品牌，按来源分为{bySource.map((x) => `${x.s} ${x.n} 条`).join('、')}{noBench.length > 0 && `；${names(noBench)} 暂无记录`}。每条记录只代表某一天、某个时段、某个测试地点的结果：可以用来排除明显不合适的选择，不能用来预测你那里的体验。
+            </p>
+            <p class="small mt-3"><a href="/reviews/">真实实测档案</a> · <a href="/articles/single-speed-test-limitations/">单次测速说明不了什么</a></p>
+          </div>
+        </div>
+      </li>
+
+      <li class="card min-w-0" id="step-start">
+        <div class="flex items-start gap-3">
+          <span class="tag num shrink-0 mt-1" aria-hidden="true">{stepNo('start')}</span>
+          <div class="min-w-0">
+            <h3 class="!text-[18px]">先短后长</h3>
+            <p class="mt-2">
+              首笔只买一个月：{entries.length} 家的最低一档月付在 {span(entryPrices, cny)}，中位数 {fmtCNY(stats.medianEntryMonthly)}。用满一个周期后，到用户中心看实际用量，再决定升档、降档或换一家。确定要长期用时再看长周期：同时列出月付和年付价的 {annualPairs.length} 个套餐里，年付比连续 {YEAR_MONTHS} 个月月付少 {ratios.length > 0 ? `${fmtPct(minOf(ratios))}–${fmtPct(maxOf(ratios))}` : '—'}{bes.length > 0 && `，相当于要用满 ${span(bes, (n) => `${n}`)} 个月才比按月买省`}。
+            </p>
+            <p class="small mt-3"><a href="/plans/monthly/">月付套餐</a> · <a href="/plans/annual/">年付套餐</a> · <a href="/articles/annual-plan-break-even/">年付回本点怎么算</a></p>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </Section>
+
+  <Section title="用量 × 付款偏好：该看哪类套餐" id="decision" desc="类型规则与下方需求匹配工具一致；参考数据只统计常规报价，不含独享定制与限时档。">
+    <table class="dtable">
+      <caption>按用量情况与付款偏好对照套餐类型 · 参考数据由收录报价计算 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">用量情况</th><th scope="col">只想月付</th><th scope="col">可以预付</th></tr>
+      </thead>
+      <tbody>
+        {decision.map((r) => (
+          <tr>
+            <td class="lead" data-label="用量情况">{r.level}<span class="xs muted block font-normal">{r.scope}</span></td>
+            <td class="small max-md:text-left" data-label="只想月付"><strong class="text-navy">{r.monthly.pick}</strong><span class="xs muted block mt-1">{r.monthly.data}</span></td>
+            <td class="small max-md:text-left" data-label="可以预付"><strong class="text-navy">{r.prepay.pick}</strong><span class="xs muted block mt-1">{r.prepay.data}</span></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        “可以预付”指接受季付、年付或买断流量包，需要一次付清整笔费用。只想月付的人，在用量偏小的两行会为用不完的流量付费，这是不预付的代价；能接受预付，才有年付小包和流量包这些更贴合小用量的选择，代价是一次付清后万一不再使用，钱不一定拿得回来。
+      </p>
+      {heavyAnnualPrices.length > 0 && (
+        <p>
+          大流量一行建议先按月，是因为这一档的长周期金额最高，年付最高的一笔达到 {fmtCNY(maxOf(heavyAnnualPrices))}。先用一两个周期确认常用时段的体验和实际用量，再决定要不要把这么大一笔钱一次付出去。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="按你的情况筛一遍" id="match" desc="填写用途、频率、预算和付款偏好，工具按上表同一套规则，从已收录的常规报价里筛选。">
+    <ConsumerMatch />
+    <div class="prose mt-6">
+      <p>
+        工具会先把用途换算成一个月流量区间，并把换算假设列在结果里，可以和你在第 {stepNo('traffic')} 步自己估的数字对照。筛出的报价按每GB成本排序，可以加入收藏清单，再到 <a href="/tools/">工具中心</a> 一起比较。结果是按公开报价做的规则匹配，不代表适合每个人；选定之前，仍要回到第 {stepNo('terms')} 步逐项核对条款。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="常见误区" id="mistakes">
+    <div class="prose">
+      <ol>
+        {cheapestEntry && nearMore && cheapestEntry.monthlyGB != null && nearMore.monthlyGB != null && (
+          <li>
+            <strong>只比月付标价。</strong>{cheapestEntry.brandName}「{cheapestEntry.planName}」月付 {fmtCNY(cheapestEntry.price)}、每月 {fmtGB(cheapestEntry.monthlyGB)}；{nearMore.brandName}「{nearMore.planName}」只贵 {fmtCNY(nearMore.price - cheapestEntry.price, 2)}，每月多 {fmtGB(nearMore.monthlyGB - cheapestEntry.monthlyGB)}，流量单价从 {fmtPerGB(cheapestEntry.perGB)} 降到 {fmtPerGB(nearMore.perGB)}。多出的流量用得上，后者更划算；用不上，便宜的那个才合适，所以要先做第 {stepNo('traffic')} 步。延伸阅读：<a href="/articles/why-cheapest-is-not-best-value/">最便宜为什么不等于性价比高</a>。
+          </li>
+        )}
+        {cheapestSmall && cheapestSmall.perMonth != null && (
+          <li>
+            <strong>把折合月费当成要付的钱。</strong>{cheapestSmall.brandName}「{cheapestSmall.planName}」折合每月 {fmtCNY(cheapestSmall.perMonth, 2)}，结算时却是一次付 {fmtCNY(cheapestSmall.price)}。{bandNoMonthly.length > 0 && `${bandNoMonthly.map((r) => `“${r.band.label}”`).join('、')}这一档里没有一条月付报价，`}比较时看折合月费，掏钱时看实付金额。延伸阅读：<a href="/articles/monthly-equivalent-vs-actual-payment/">折合月费与实际支付</a>。
+          </li>
+        )}
+        <li>
+          <strong>为了用优惠码改买长周期。</strong>{codeNoMonthly.length > 0 && `${codeNoMonthly.map((d) => brandName(d.brandId)).join('、')}的优惠码写明不适用于月付；`}码省下的是一个比例，长周期多押上的却是整笔预付。先按自己的用量和把握定周期，再看码能不能用在这一档。延伸阅读：<a href="/articles/promo-code-not-always-lowest-price/">优惠码不一定带来最低价</a>。
+        </li>
+        {latencyPanels.length > 1 && (
+          <li>
+            <strong>把不同时段的实测排成名次。</strong>本站的 {latencyPanels.length} 张延迟面板取自 {panelSlots} 个不同的时段，各时段的网络负载不同，读数本来就不在同一个条件下；把它们排成名次，比较的其实是时段而不是品牌。看实测先看日期、时段和来源，再看数字，见 <a href="/reviews/latency/">节点延迟实测</a>。
+          </li>
+        )}
+        <li>
+          <strong>按一个人的用量给全家选档。</strong>{unlimitedDevices.length} 家写明不限设备数{devicesCycleOnly.length > 0 && `（${names(devicesCycleOnly)}写的是周期套餐不限）`}，可流量是整个账号共用的；几个人、几台手机和电视一起用，要把各自的用量加起来再选档，详见 <a href="/knowledge/device-limits/">设备与账户限制</a>。
+        </li>
+      </ol>
+    </div>
+  </Section>
+</Base>

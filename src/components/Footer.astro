@@ -1,0 +1,23 @@
+---
+import { FOOTER, SITE } from '../lib/site.ts';
+import { DATA_DATE, stats } from '../lib/data.ts';
+---
+<footer class="bg-navy text-white/85 mt-12">
+  <div class="wrap py-10">
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-x-6 gap-y-8">
+      {FOOTER.map((col) => (
+        <nav aria-label={col.title}>
+          <p class="text-white font-semibold text-[15px] mb-2">{col.title}</p>
+          <ul class="space-y-1.5">
+            {col.links.map((l) => <li><a href={l.url} class="text-white/75 hover:text-white text-[14px]">{l.label}</a></li>)}
+          </ul>
+        </nav>
+      ))}
+    </div>
+    <div class="mt-8 pt-6 border-t border-white/15 text-[13px] leading-[1.7] text-white/70 space-y-2">
+      <p><strong class="text-white">{SITE.name}</strong>（{SITE.enName}）· {SITE.slogan}</p>
+      <p>本站收录 {stats.brands} 家品牌、{stats.plans} 个套餐，数据更新于 {DATA_DATE}。价格、优惠与服务条款以各品牌结算页和公开说明为准；实测记录仅代表当次测试环境，不构成对速度、稳定性或可用性的承诺。</p>
+      <p>本站部分外部链接为推广链接，通过它们注册购买本站可能获得返佣，但不会影响你购买时的原价，详见<a href="/disclosure/" class="text-white underline">利益披露</a>。编辑推荐顺序由站方指定，与数据排名分开呈现，见<a href="/methodology/" class="text-white underline">评估标准</a>。请遵守所在地法律法规，合理使用网络服务。</p>
+    </div>
+  </div>
+</footer>

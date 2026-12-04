@@ -1,0 +1,11 @@
+# 重定向规则（构建时由 Astro 原样复制到 dist/_redirects）。格式：来源 目标 状态码
+#
+# http → https 由托管平台 / Cloudflare 的“始终使用 HTTPS”处理，这里不写。
+# 目录页尾斜杠（/plans → /plans/）与 /xxx/index.html → /xxx/ 由 Cloudflare Pages 自动处理，这里不写。
+#
+# www → 主域名（apex）301，保留路径与查询参数。
+# 注意：Cloudflare Pages 的 _redirects 只接受站内相对路径作为来源，下面这条带域名的规则在 Cloudflare Pages
+# 构建日志中会显示为“无效行”并被跳过（不影响部署），它在支持域名级规则的平台（例如 Netlify）上生效。
+# 部署到 Cloudflare Pages 时，还需在 Cloudflare 控制台为 www 子域名添加 Redirect Rule（或 Bulk Redirect）：
+#   https://www.2027xingjiabijichang.world/*  →  https://2027xingjiabijichang.world/${1}  301，保留查询字符串。
+https://www.2027xingjiabijichang.world/* https://2027xingjiabijichang.world/:splat 301

@@ -1,0 +1,44 @@
+---
+// 多套餐比较（归属页面 /plans/）：最多 4 栏，每栏选一个品牌的一条报价，并排比较实付、折合月费与每GB成本。
+import { brands } from '../../lib/data.ts';
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '多套餐比较' } = Astro.props;
+const SLOTS = [1, 2, 3, 4];
+const DEFAULT_OPEN = 2;
+---
+<div class="card" data-tool="plan-compare" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">每一栏先选品牌，再选该品牌的一条报价（套餐 + 购买周期）。最多同时比较 {SLOTS.length} 栏；“实付金额”是购买时一次付清的钱，“折合月费”只是按周期月数平摊的换算值。</p>}
+  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-slots>
+    {SLOTS.map((n) => (
+      <fieldset class="min-w-0 rounded-lg border border-line p-3" data-slot hidden={n > DEFAULT_OPEN}>
+        <legend class="px-1 small font-semibold text-navy">第 {n} 栏</legend>
+        <label class="field">
+          <span class="label">品牌</span>
+          <select class="input" name={`brand${n}`} data-brand>
+            <option value="">请选择品牌</option>
+            {brands.map((b) => <option value={b.id}>{b.display}</option>)}
+          </select>
+        </label>
+        <label class="field mt-3">
+          <span class="label">套餐与购买周期</span>
+          <select class="input" name={`offer${n}`} data-offer disabled>
+            <option value="">先选择品牌</option>
+          </select>
+        </label>
+        <button type="button" class="btn btn-ghost btn-sm mt-3 min-h-[44px]" data-remove>移除这一栏</button>
+      </fieldset>
+    ))}
+  </div>
+  <div class="mt-4 flex flex-wrap items-center gap-3">
+    <button type="button" class="btn btn-primary" data-add>添加一栏</button>
+    <span class="xs muted" data-slot-hint></span>
+  </div>
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">至少在两栏中各选一条报价后，这里会并排列出实付金额、折合月费、流量与每GB成本。</p>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/plan-compare.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="plan-compare"]').forEach(init);
+</script>

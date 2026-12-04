@@ -1,0 +1,443 @@
+---
+// /methodology/ 评估标准：公开六项指标的权重、价格与单位流量成本两项的固定锚点公式、灵活性与售后两项的计分规则，
+// 说明网络两项为何暂不出分、评分与编辑推荐的关系，并列出全部品牌已评维度的得分（65 分制，不生成 100 分制总分）。
+// 计分规则表的分值通过调用 score.ts 的 scoreBrand() 探测得到，并逐个品牌与 scoreOf() 对账；不一致时构建直接报错，
+// 以免方法说明与实际算法脱节。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import Faq from '../../components/Faq.astro';
+import ValueScore from '../../components/tools/ValueScore.astro';
+import { brands, benchmarks, scoreOf, brandFacts, sources, DATA_DATE, type Benchmark } from '../../lib/data.ts';
+import { WEIGHTS, ANCHORS, MAINSTREAM_GB, linear, scoreBrand, type BrandFacts, type DimKey } from '../../lib/score.ts';
+import { CYCLES, fmtCNY, fmtPerGB, round } from '../../lib/pricing.ts';
+
+const names = (xs: string[]) => xs.join('、');
+const isStr = (v: string | null | undefined): v is string => v != null && v.trim() !== '';
+const MIN_DAYS = 3; // 网络稳定性出分所要求的最少测试日期数（本站方法要求）
+const SMALL_GAP = 0.5; // 相邻品牌已评合计相差不到 0.5 分，视为差距很小
+
+// ---------- 权重 ----------
+const W = Object.fromEntries(WEIGHTS.map((w) => [w.key, w.max])) as Record<DimKey, number>;
+const fullMax = WEIGHTS.reduce((n, w) => n + w.max, 0);
+const facts = brands.map((b) => ({ b, f: brandFacts(b), s: scoreOf(b.id) }));
+const rated = WEIGHTS.filter((w) => facts.every((x) => x.s.dims[w.key] != null));
+const unrated = WEIGHTS.filter((w) => facts.every((x) => x.s.dims[w.key] == null));
+const ratedMax = rated.reduce((n, w) => n + w.max, 0);
+const BASIS: Record<DimKey, { text: string; href: string }> = {
+  price: { text: '最低常规月付、维持一年的最低实付，按固定锚点线性折算', href: '#anchors' },
+  unit: { text: `主流档（约 ${MAINSTREAM_GB} GB/月）每 GB 成本、最低每 GB 成本，按固定锚点线性折算`, href: '#anchors' },
+  stability: { text: '需要多品牌、同时段、多日的延迟面板', href: '#network' },
+  speed: { text: '需要同运营商、同工具、同服务器的测速', href: '#network' },
+  flex: { text: '付款周期、档位数、年付小包、不限时流量包、第三方客户端', href: '#flex' },
+  service: { text: '退款说明、客服时间与渠道、付款方式、设备数', href: '#service' },
+};
+
+// ---------- 价格与单位流量成本：固定锚点 ----------
+type Anchor = { best: number; worst: number; max: number };
+// 直接使用 score.ts 的 linear()：在“满分线”与“0 分线”之间按直线折算，保留一位小数
+const lin = linear;
+type AnchorRow = { key: keyof typeof ANCHORS; item: string; dim: DimKey; how: string; a: Anchor; show: (n: number) => string; raw: (n: number) => string };
+const yuanRaw = (n: number) => String(round(n, 2));
+const gbRaw = (n: number) => String(round(n, 4));
+const ANCHOR_ROWS: AnchorRow[] = [
+  { key: 'entryMonthly', item: '最低常规月付', dim: 'price', how: '常规周期套餐（不含限时档）的月付报价里最低的一个', a: ANCHORS.entryMonthly, show: (n) => fmtCNY(n), raw: yuanRaw },
+  { key: 'minYearly', item: '维持一年的最低实付', dim: 'price', how: '年付小包的年费、常规周期套餐的年付价、最低月付 × 12，三者取最低（不含限时档）', a: ANCHORS.minYearly, show: (n) => fmtCNY(n), raw: yuanRaw },
+  { key: 'mainstreamPerGB', item: '主流档每 GB 成本', dim: 'unit', how: `常规月付报价中月流量最接近 ${MAINSTREAM_GB} GB 的一档，月付价 ÷ 月流量；同样接近时取更便宜的一档`, a: ANCHORS.mainstreamPerGB, show: fmtPerGB, raw: gbRaw },
+  { key: 'bestPerGB', item: '最低每 GB 成本', dim: 'unit', how: '常规周期套餐所有付款周期的报价里，实付 ÷ 该周期可用总流量最低的一条', a: ANCHORS.bestPerGB, show: fmtPerGB, raw: gbRaw },
+];
+const partsMax = (dim: DimKey) => ANCHOR_ROWS.filter((r) => r.dim === dim).reduce((n, r) => n + r.a.max, 0);
+const anchorsAddUp = partsMax('price') === W.price && partsMax('unit') === W.unit;
+const dimLabel = (k: DimKey) => WEIGHTS.find((w) => w.key === k)?.label ?? k;
+
+// 计算示例：套餐价格得分排在中间的品牌
+const byPrice = facts.filter((x) => x.s.dims.price != null && x.s.dims.unit != null).sort((a, b) => (a.s.dims.price as number) - (b.s.dims.price as number) || a.b.id.localeCompare(b.b.id));
+const ex = byPrice[Math.floor(byPrice.length / 2)];
+const exInput = (k: keyof typeof ANCHORS) => {
+  const i = ex.s.inputs;
+  return k === 'entryMonthly' ? { v: i.entryMonthly, plan: i.entryPlan } : k === 'minYearly' ? { v: i.minYearly, plan: i.minYearlyPlan } : k === 'mainstreamPerGB' ? { v: i.mainstreamPerGB, plan: i.mainstreamPlan } : { v: i.bestPerGB, plan: i.bestPerGBPlan };
+};
+const exSteps = ANCHOR_ROWS.map((r) => {
+  const { v, plan } = exInput(r.key);
+  if (v == null) return null;
+  const pts = lin(v, r.a);
+  // 表达式里已经带上得分，列表项不再另写“得 N 分”
+  const expr = v <= r.a.best ? `不高于满分线 ${r.show(r.a.best)}，得满分 ${pts} 分` : v >= r.a.worst ? `不低于 0 分线 ${r.show(r.a.worst)}，得 0 分` : `${r.a.max} × (${r.raw(r.a.worst)} − ${r.raw(v)}) ÷ (${r.raw(r.a.worst)} − ${r.raw(r.a.best)})，得 ${pts} 分`;
+  return { ...r, v, plan, pts, expr };
+}).filter((s): s is NonNullable<typeof s> => s != null);
+const exSum = (dim: DimKey) => Math.round(exSteps.filter((s) => s.dim === dim).reduce((n, s) => n + s.pts, 0) * 10) / 10;
+if (exSum('price') !== ex.s.dims.price || exSum('unit') !== ex.s.dims.unit) throw new Error('/methodology/ 锚点公式示例与 score.ts 的结果不一致，请同步更新本页。');
+// 价格项与单位成本项各自得分最高的品牌：两项问的是不同问题
+const topBy = (k: 'price' | 'unit') => [...facts].sort((a, b) => (b.s.dims[k] ?? -1) - (a.s.dims[k] ?? -1) || a.b.id.localeCompare(b.b.id))[0];
+const topPrice = topBy('price');
+const topUnit = topBy('unit');
+const yearlyFromMonthly = facts.filter((x) => /月付×12/.test(x.s.inputs.minYearlyPlan ?? '')).length;
+// 同一条报价同时进入价格项与单位成本项的情况（标签格式与 score.ts 的 inputs 一致）：
+// 入门月付档就是主流档；入门月付那条就是最低每 GB 那条；一年最低实付那条就是最低每 GB 那条
+const monthlyLabel = CYCLES.find((c) => c.key === 'monthly')?.label ?? '月付';
+const sharedPairs = facts.flatMap((x) => {
+  const i = x.s.inputs;
+  const out: string[] = [];
+  if (i.entryPlan != null && i.entryPlan === i.mainstreamPlan) out.push(`${x.b.display}的入门月付档和主流档都是“${i.entryPlan}”`);
+  if (i.entryPlan != null && i.bestPerGBPlan === `${i.entryPlan}（${monthlyLabel}）`) out.push(`${x.b.display}的入门月付和最低每 GB 成本都取自“${i.bestPerGBPlan}”`);
+  if (i.minYearlyPlan != null && i.minYearlyPlan === i.bestPerGBPlan) out.push(`${x.b.display}的一年最低实付和最低每 GB 成本都取自“${i.minYearlyPlan}”`);
+  return out.map((text) => ({ id: x.b.id, text }));
+});
+const sharedNotes = sharedPairs.map((p) => p.text);
+const sharedBrandN = new Set(sharedPairs.map((p) => p.id)).size;
+// 第三方客户端：“订阅链接”一栏写着不推荐或不提供，但“第三方客户端”一栏写明支持、按规则算支持的品牌
+const thirdPartyMixed = facts.filter((x) => x.f.thirdParty === 'yes' && isStr(x.b.devices['第三方客户端']) && /不提供|不再提供|不对外发放|不推荐/.test(x.b.devices['订阅链接'] ?? ''));
+
+// ---------- 灵活性与售后：计分规则（分值由 scoreBrand 探测，规则文字对应 brandFacts 的判断方法） ----------
+type Opt = { cond: string; probe: Partial<BrandFacts>; match: (f: BrandFacts) => boolean };
+type Rule = { key: keyof BrandFacts; item: string; basis: string; opts: Opt[] };
+const cycleNames = names(CYCLES.map((c) => c.label));
+const FLEX_RULES: Rule[] = [
+  { key: 'cycleKinds', item: '付款周期种类', basis: `周期类套餐里一共出现过几种付款周期（${cycleNames}）`, opts: [
+    { cond: '4 种及以上', probe: { cycleKinds: 4 }, match: (f) => f.cycleKinds >= 4 },
+    { cond: '3 种', probe: { cycleKinds: 3 }, match: (f) => f.cycleKinds === 3 },
+    { cond: '2 种', probe: { cycleKinds: 2 }, match: (f) => f.cycleKinds === 2 },
+    { cond: '1 种', probe: { cycleKinds: 1 }, match: (f) => f.cycleKinds <= 1 },
+  ] },
+  { key: 'tiers', item: '常规档位数', basis: '不含限时档的周期类套餐有几档', opts: [
+    { cond: '4 档及以上', probe: { tiers: 4 }, match: (f) => f.tiers >= 4 },
+    { cond: '3 档', probe: { tiers: 3 }, match: (f) => f.tiers === 3 },
+    { cond: '2 档', probe: { tiers: 2 }, match: (f) => f.tiers === 2 },
+    { cond: '1 档', probe: { tiers: 1 }, match: (f) => f.tiers <= 1 },
+  ] },
+  { key: 'hasAnnualSmall', item: '年付小包', basis: '是否有一次付清全年费用的小流量套餐', opts: [
+    { cond: '有', probe: { hasAnnualSmall: true }, match: (f) => f.hasAnnualSmall },
+    { cond: '没有', probe: { hasAnnualSmall: false }, match: (f) => !f.hasAnnualSmall },
+  ] },
+  { key: 'hasNonExpiring', item: '不限时流量包', basis: '是否有不按月重置、用完为止的流量包', opts: [
+    { cond: '有', probe: { hasNonExpiring: true }, match: (f) => f.hasNonExpiring },
+    { cond: '没有', probe: { hasNonExpiring: false }, match: (f) => !f.hasNonExpiring },
+  ] },
+  { key: 'thirdParty', item: '第三方客户端', basis: '以设备资料的“第三方客户端”一栏为准：写明支持或可导入，且没有“不支持”“不再支持”“不推荐”字样的算支持；资料没有这一栏时，才看“订阅链接”一栏是否写明提供通用订阅或支持导入', opts: [
+    { cond: '写明支持', probe: { thirdParty: 'yes' }, match: (f) => f.thirdParty === 'yes' },
+    { cond: '写明不支持、不推荐或未注明', probe: { thirdParty: 'no' }, match: (f) => f.thirdParty !== 'yes' },
+  ] },
+];
+const SVC_RULES: Rule[] = [
+  { key: 'refund', item: '退款说明', basis: '品牌资料“退款”一栏的写法', opts: [
+    { cond: '写明支持不满意退款、可申请退款或提供退款', probe: { refund: 'supported' }, match: (f) => f.refund === 'supported' },
+    { cond: '有退款说明，但没有写明支持（如需联系客服、以客服答复为准）', probe: { refund: 'ask' }, match: (f) => f.refund === 'ask' },
+    { cond: '写明不支持退款，或注明未见、未公布退款政策', probe: { refund: 'none' }, match: (f) => f.refund === 'none' },
+    { cond: '资料没有提到退款', probe: { refund: 'unknown' }, match: (f) => f.refund === 'unknown' },
+  ] },
+  { key: 'support247', item: '客服时间', basis: '“客服时间”或“客服渠道”写明 24 小时、7×24 或全天；“客服时间”里写有“24 小时内回复”的不算', opts: [
+    { cond: '写明 24 小时或全天', probe: { support247: true }, match: (f) => f.support247 },
+    { cond: '未写明', probe: { support247: false }, match: (f) => !f.support247 },
+  ] },
+  { key: 'supportChannels', item: '客服渠道', basis: '“客服渠道”一栏列出的渠道个数，最多计 2 个', opts: [
+    { cond: '2 个及以上', probe: { supportChannels: 2 }, match: (f) => f.supportChannels >= 2 },
+    { cond: '1 个', probe: { supportChannels: 1 }, match: (f) => f.supportChannels === 1 },
+    { cond: '未列出', probe: { supportChannels: 0 }, match: (f) => f.supportChannels <= 0 },
+  ] },
+  { key: 'payMethods', item: '付款方式', basis: '“付款方式”一栏列出的方式个数', opts: [
+    { cond: '3 种及以上', probe: { payMethods: 3 }, match: (f) => f.payMethods >= 3 },
+    { cond: '2 种', probe: { payMethods: 2 }, match: (f) => f.payMethods === 2 },
+    { cond: '1 种', probe: { payMethods: 1 }, match: (f) => f.payMethods === 1 },
+    { cond: '未列出', probe: { payMethods: 0 }, match: (f) => f.payMethods <= 0 },
+  ] },
+  { key: 'unlimitedDevices', item: '设备数', basis: '设备资料的“设备数”一栏写明不限', opts: [
+    { cond: '写明不限', probe: { unlimitedDevices: true }, match: (f) => f.unlimitedDevices },
+    { cond: '有限制或未注明', probe: { unlimitedDevices: false }, match: (f) => !f.unlimitedDevices },
+  ] },
+];
+const PROBE_BASE: BrandFacts = { cycleKinds: 0, tiers: 0, hasAnnualSmall: false, hasNonExpiring: false, thirdParty: 'unknown', refund: 'unknown', supportChannels: 0, support247: false, payMethods: 0, unlimitedDevices: false };
+const probeDims = (f: Partial<BrandFacts>) => scoreBrand([], { ...PROBE_BASE, ...f }).dims;
+// 基准状态下，灵活性只剩“常规档位数”一项的最低分，其余各项都为 0；售后各项在基准状态下都为 0
+const FLEX0 = probeDims({}).flex ?? 0;
+const SVC0 = probeDims({}).service ?? 0;
+const flexPts = (r: Rule, o: Opt) => round((probeDims(o.probe).flex ?? 0) - (r.key === 'tiers' ? 0 : FLEX0), 2);
+const svcPts = (_r: Rule, o: Opt) => round((probeDims(o.probe).service ?? 0) - SVC0, 2);
+const buildRows = (rules: Rule[], pts: (r: Rule, o: Opt) => number) =>
+  rules.map((r) => {
+    const opts = r.opts.map((o) => ({ ...o, pts: pts(r, o), n: facts.filter((x) => o.match(x.f)).length }));
+    return { ...r, opts, max: Math.max(...opts.map((o) => o.pts)) };
+  });
+type RuleRow = ReturnType<typeof buildRows>[number];
+const flexRows = buildRows(FLEX_RULES, flexPts);
+const svcRows = buildRows(SVC_RULES, svcPts);
+const sumFor = (rows: RuleRow[], f: BrandFacts) => rows.reduce((n, r) => n + (r.opts.find((o) => o.match(f))?.pts ?? 0), 0);
+for (const x of facts) {
+  const flex = Math.min(sumFor(flexRows, x.f), W.flex);
+  const svc = Math.min(sumFor(svcRows, x.f), W.service);
+  if (x.s.dims.flex == null || x.s.dims.service == null || Math.abs(flex - x.s.dims.flex) > 1e-6 || Math.abs(svc - x.s.dims.service) > 1e-6) {
+    throw new Error(`/methodology/ 计分规则表与 score.ts 不一致（${x.b.id}），请同步更新本页的规则说明。`);
+  }
+}
+const rowsMax = (rows: RuleRow[]) => rows.reduce((n, r) => n + r.max, 0);
+const capNote = (rows: RuleRow[], cap: number) => {
+  const s = rowsMax(rows);
+  return s === cap ? `各项最高分加起来正好 ${cap} 分，只有全部条件都满足才能拿满。` : s > cap ? `各项最高分加起来是 ${round(s, 2)} 分，超过 ${cap} 分的部分不计。` : `各项最高分加起来是 ${round(s, 2)} 分。`;
+};
+const uniform = [...flexRows, ...svcRows].flatMap((r) => r.opts.filter((o) => o.n === facts.length).map((o) => `${r.item}都是“${o.cond}”`));
+
+// ---------- 网络两项：现有记录为什么不够 ----------
+const serverOf = (t: Benchmark) => /测速服务器\s*(.+)$/.exec(t.testTool ?? '')?.[1]?.trim() ?? null;
+const panels = benchmarks.filter((t) => t.kind === 'latency-panel' && !t.pending && t.summary != null);
+const slotBrands = new Map<string, Set<string>>();
+for (const t of panels) {
+  const k = t.testTime ?? '';
+  slotBrands.set(k, (slotBrands.get(k) ?? new Set<string>()).add(t.brandId));
+}
+const maxBrandsPerSlot = Math.max(0, ...[...slotBrands.values()].map((s) => s.size));
+const panelBrandN = new Set(panels.map((t) => t.brandId)).size;
+const singles = benchmarks.filter((t) => t.kind === 'speedtest' && !t.pending && t.speed != null);
+const singleServers = new Set(singles.map(serverOf).filter(isStr)).size;
+const singleIspN = singles.filter((t) => isStr(t.isp)).length;
+const brandSpeedN = benchmarks.filter((t) => t.kind === 'brand-speed' && !t.pending).length;
+
+// ---------- 全部品牌已评维度得分（按已评合计排序） ----------
+const table = [...facts].sort((a, b) => b.s.ratedTotal - a.s.ratedTotal || (a.s.inputs.entryMonthly ?? Infinity) - (b.s.inputs.entryMonthly ?? Infinity) || a.b.id.localeCompare(b.b.id)); // 同分时入门月付较低者在前（与首页、分类排行榜同一规则），最后按品牌 id 字母序，不用编辑推荐顺序
+const totals = table.map((x) => x.s.ratedTotal);
+const gaps = totals.slice(1).map((t, i) => round(totals[i] - t, 1));
+const smallGaps = gaps.filter((g) => g < SMALL_GAP).length;
+const firstEditorial = brands[0];
+const editorialRank = table.findIndex((x) => x.b.id === firstEditorial.id) + 1;
+const samePos = facts.filter((x, i) => table[i].b.id === x.b.id).length;
+const fmtPts = (v: number | null) => (v == null ? '—' : String(v));
+
+const toc = [
+  { href: '#weights', label: '六项指标' },
+  { href: '#anchors', label: '价格公式' },
+  { href: '#flex', label: '灵活性规则' },
+  { href: '#service', label: '售后规则' },
+  { href: '#network', label: '网络两项' },
+  { href: '#scores', label: '各品牌得分' },
+  { href: '#editorial', label: '编辑推荐与评分' },
+  { href: '#limits', label: '局限' },
+  { href: '#value-score', label: '评分计算工具' },
+];
+---
+<Base path="/methodology/">
+  <p slot="lead">
+    本页公开本站评分的全部算法：六项指标、各自的权重、价格两项的锚点公式和另外两项的计分规则。{unrated.length > 0 ? `目前只有 ${rated.length} 项能根据资料算分，合计 ${ratedMax} 分；${names(unrated.map((w) => `${w.label}（${w.max} 分）`))}缺少同条件的实测，暂不出分，所以本站不给出 ${fullMax} 分制总分。` : `六项都已出分，满分 ${fullMax} 分。`}
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={t.href} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="六项指标与权重" id="weights" desc={`满分合计 ${fullMax} 分；表中“暂不出分”的两项在数据具备之前保持空缺。`}>
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{rated.length} / {WEIGHTS.length}</span><span class="stat-label">已能算分的指标（项）</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{ratedMax} / {fullMax}</span><span class="stat-label">已评指标的满分合计</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{brands.length}</span><span class="stat-label">参与评分的品牌（家）</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value num">{DATA_DATE}</span><span class="stat-label">资料数据日期</span></div>
+    </div>
+    <table class="dtable mt-6">
+      <caption>评分指标、满分与计算依据</caption>
+      <thead>
+        <tr><th scope="col">指标</th><th scope="col" class="n">满分</th><th scope="col">当前状态</th><th scope="col">计算依据</th></tr>
+      </thead>
+      <tbody>
+        {WEIGHTS.map((w) => {
+          const ok = rated.some((r) => r.key === w.key);
+          return (
+            <tr>
+              <td class="lead" data-label="指标">{w.label}</td>
+              <td class="n" data-label="满分">{w.max} 分</td>
+              <td data-label="当前状态"><span class={ok ? 'tag tag-emerald' : 'tag tag-warn'}>{ok ? '已评' : '暂不出分'}</span></td>
+              <td data-label="计算依据">{BASIS[w.key].text}（<a href={BASIS[w.key].href}>规则</a>）</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        六项里，“{dimLabel('price')}”和“{dimLabel('unit')}”占 {W.price + W.unit} 分，是评分的主体：这是一个消费研究站点，首先要回答的是钱花得值不值。“{dimLabel('flex')}”和“{dimLabel('service')}”各占 {W.flex} 分，衡量买之前能不能按自己的节奏选、买之后遇到问题有没有说法。网络两项合计 {W.stability + W.speed} 分，本该衡量用起来怎么样，但这需要严格同条件的实测，现有记录还达不到，详见 <a href="#network">网络两项</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="价格与单位流量成本：固定锚点公式" id="anchors" desc="四个子项都按“满分线”和“0 分线”之间的直线折算，结果保留一位小数。">
+    <table class="dtable">
+      <caption>价格两项的子项、取值方法与锚点（锚点固定，不随样本变化）</caption>
+      <thead>
+        <tr><th scope="col">子项</th><th scope="col">所属指标</th><th scope="col">取值方法</th><th scope="col" class="n">满分线</th><th scope="col" class="n">0 分线</th><th scope="col" class="n">子项满分</th></tr>
+      </thead>
+      <tbody>
+        {ANCHOR_ROWS.map((r) => (
+          <tr>
+            <td class="lead" data-label="子项">{r.item}</td>
+            <td data-label="所属指标">{dimLabel(r.dim)}</td>
+            <td data-label="取值方法">{r.how}</td>
+            <td class="n" data-label="满分线">≤ {r.show(r.a.best)}</td>
+            <td class="n" data-label="0 分线">≥ {r.show(r.a.worst)}</td>
+            <td class="n" data-label="子项满分">{r.a.max} 分</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        每个子项的算法相同：<strong>子项得分 = 子项满分 × (0 分线 − 实际值) ÷ (0 分线 − 满分线)</strong>，低于满分线按满分计，高于 0 分线按 0 分计。{anchorsAddUp && `“${dimLabel('price')}”的两个子项满分相加是 ${W.price} 分，“${dimLabel('unit')}”的两个子项相加是 ${W.unit} 分。`}锚点是固定的数字，不是按当前品牌的最高、最低值换算，所以新收录一个品牌，不会让其他品牌的得分跟着变。
+      </p>
+      <h3>计算示例</h3>
+      <p>以套餐价格得分排在中间的 <a href={ex.b.url}>{ex.b.display}</a> 为例（数据日期 {DATA_DATE}）：</p>
+      <ul>
+        {exSteps.map((s) => (
+          <li>{s.item} {s.show(s.v)}{s.plan ? `，取自“${s.plan}”` : '，套餐未注明'}：{s.expr}</li>
+        ))}
+      </ul>
+      <p>
+        两个价格子项相加，{ex.b.display}的“{dimLabel('price')}”为 {ex.s.dims.price} 分；两个流量单价子项相加，“{dimLabel('unit')}”为 {ex.s.dims.unit} 分。各品牌的原始数值都可以在页尾的 <a href="#value-score">评分计算工具</a> 里查看，也可以输入自己的数字试算。
+      </p>
+      <h3>两项都和价格有关，为什么不算重复计分</h3>
+      <p>
+        两项问的是不同的问题。“{dimLabel('price')}”看的是要掏多少钱：开始用要付多少、用满一年最少付多少，这是绝对金额。“{dimLabel('unit')}”看的是每 GB 花多少钱：同样的钱换到多少流量。{sharedNotes.length === 0
+          ? `目前 ${facts.length} 家品牌里，没有哪一条报价同时被价格项和单位成本项用到。`
+          : `同一条报价有时会同时进入两项：${names(sharedNotes)}。这样的报价在“${dimLabel('price')}”里按绝对金额计一次，在“${dimLabel('unit')}”里除以流量、按单价再计一次，两次回答的是上面两个不同的问题，本站没有为此另做扣减；其余 ${facts.length - sharedBrandN} 家没有这种情况。`}{yearlyFromMonthly === 0 && `目前 ${facts.length} 家的一年最低实付都来自年付报价，没有一家是用最低月付 × 12 得出的，因此入门月付也没有在价格项里重复出现。`}
+      </p>
+      {topPrice && topUnit && topPrice.b.id !== topUnit.b.id && (
+        <p>
+          数据也显示两项会分开走：“{dimLabel('price')}”得分最高的是{topPrice.b.display}（{topPrice.s.dims.price} 分，入门月付 {fmtCNY(topPrice.s.inputs.entryMonthly)}），它的“{dimLabel('unit')}”是 {topPrice.s.dims.unit} 分；“{dimLabel('unit')}”得分最高的是{topUnit.b.display}（{topUnit.s.dims.unit} 分，最低每 GB 成本 {fmtPerGB(topUnit.s.inputs.bestPerGB)}），它的“{dimLabel('price')}”是 {topUnit.s.dims.price} 分。门槛低的品牌，流量单价不一定也低。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title={`${dimLabel('flex')}的计分规则`} id="flex" desc={`满分 ${W.flex} 分。括号内是 ${facts.length} 家品牌中符合该档的家数。`}>
+    <table class="dtable">
+      <caption>{dimLabel('flex')}：各项的判断依据与分值 · 分值与评分程序逐个品牌核对一致 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">项目</th><th scope="col">怎样从资料判断</th><th scope="col">得分档位（符合的品牌数）</th><th scope="col" class="n">本项最高</th></tr>
+      </thead>
+      <tbody>
+        {flexRows.map((r) => (
+          <tr>
+            <td class="lead" data-label="项目">{r.item}</td>
+            <td data-label="怎样从资料判断">{r.basis}</td>
+            <td data-label="得分档位"><ul class="small space-y-1">{r.opts.map((o) => <li>{o.cond}：{o.pts} 分（{o.n} 家）</li>)}</ul></td>
+            <td class="n" data-label="本项最高">{r.max} 分</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {capNote(flexRows, W.flex)}这一项衡量的是“能不能按自己的节奏买”：付款周期多，可以先短后长；档位多，流量需求变了有地方换；年付小包适合用量很小的人，不限时流量包适合用得断断续续的人；支持第三方客户端，换设备、换软件更自由。规则只看资料里有没有写明，不评价这些选项划不划算，划不划算交给价格两项。{thirdPartyMixed.length > 0 && `第三方客户端一项以“第三方客户端”一栏为准：${names(thirdPartyMixed.map((x) => x.b.display))}的“订阅链接”一栏写着不推荐或不提供订阅链接，但“第三方客户端”一栏写明可以导入，因此按支持计分；实际能否导入，购买前仍应向客服确认。`}
+      </p>
+    </div>
+  </Section>
+
+  <Section title={`${dimLabel('service')}的计分规则`} id="service" desc={`满分 ${W.service} 分。括号内是 ${facts.length} 家品牌中符合该档的家数。`}>
+    <table class="dtable">
+      <caption>{dimLabel('service')}：各项的判断依据与分值 · 分值与评分程序逐个品牌核对一致 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">项目</th><th scope="col">怎样从资料判断</th><th scope="col">得分档位（符合的品牌数）</th><th scope="col" class="n">本项最高</th></tr>
+      </thead>
+      <tbody>
+        {svcRows.map((r) => (
+          <tr>
+            <td class="lead" data-label="项目">{r.item}</td>
+            <td data-label="怎样从资料判断">{r.basis}</td>
+            <td data-label="得分档位"><ul class="small space-y-1">{r.opts.map((o) => <li>{o.cond}：{o.pts} 分（{o.n} 家）</li>)}</ul></td>
+            <td class="n" data-label="本项最高">{r.max} 分</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {capNote(svcRows, W.service)}这些规则只认资料里白纸黑字的说法：写明“可申请退款”的算支持退款，写“以客服答复为准”的只算有说明，什么都没写的按没有处理。这样做偏保守，资料写得含糊的品牌可能被低估，但不会因为本站的猜测被高估。退款条款的完整对照见 <a href="/knowledge/refund/">退款与风险</a>。
+      </p>
+      {uniform.length > 0 && (
+        <p>
+          在灵活性和售后两项的规则里，目前 {facts.length} 家品牌的{names(uniform)}，这几条暂时拉不开差距；它们留在规则里，是为了以后收录的品牌不满足时能体现出来。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="网络两项为什么暂不出分" id="network">
+    <div class="callout callout-warn" role="note">
+      <p>
+        <strong>{names(unrated.map((w) => `${w.label}（${w.max} 分）`))}目前没有分数。</strong>本站不用品牌方数据或单次读数代替，也不按其他几项的得分推算；在条件满足之前，评分只展示已评的 {ratedMax} 分，不生成 {fullMax} 分制总分，也不把 {ratedMax} 分制的合计按比例放大。
+      </p>
+    </div>
+    <div class="prose mt-6">
+      <p>
+        网络表现能不能打分，取决于读数之间能不能比较。现有 {panels.length} 张延迟面板来自 {panelBrandN} 个品牌、{slotBrands.size} 个时段，每个时段最多只测了 {maxBrandsPerSlot} 个品牌；{singles.length} 条站长单节点测速连到 {singleServers} 个不同标注的测速服务器{singleIspN === 0 ? '，都没有注明宽带运营商' : ''}；品牌方提供的 {brandSpeedN} 条测速由品牌方自行测试并提供，测试时间和条件都不受本站控制。这些记录各有用处，见 <a href="/reviews/">实测档案</a>，但拿来给品牌打分，就等于拿不同时间、不同条件下的读数排名次。
+      </p>
+      <p>要让这两项出分，至少需要：</p>
+      <ol>
+        <li><strong>{dimLabel('stability')}：</strong>同一时段、同一条宽带，对多个品牌同时取得延迟面板，并在至少 {MIN_DAYS} 个不同日期重复；每条记录写明日期、时段、运营商和所测套餐档位。</li>
+        <li><strong>{dimLabel('speed')}：</strong>同一运营商、同一测速工具和服务器、同一时段，测多个品牌同一地区的节点，同样要有多日记录。</li>
+      </ol>
+      <h3>一次测试和长期表现是两回事</h3>
+      <p>
+        一张延迟面板或一次测速，记下的是那一刻、那条线路、那个节点的状态。它能说明“当时连得上、读数大致在什么范围”，说明不了第二天同一时段会怎样，更说明不了一个月里的起伏。“{dimLabel('stability')}”要回答的恰恰是后者，所以单次记录再多，只要不是同条件重复取得，也凑不成这一项的分数。时段对读数的影响见 <a href="/reviews/peak-hours/">分时段实测</a>，价格与读数的对照见 <a href="/research/price-performance/">价格与网络表现分析</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="各品牌已评维度得分" id="scores" desc={`${ratedMax} 分制：只含已能算分的 ${rated.length} 项。`}>
+    <table class="dtable">
+      <caption>{ratedMax} 分制得分 · 按已评合计从高到低排列，同分时再按入门月付从低到高 · 合计四舍五入到一位小数 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌</th>
+          {rated.map((w) => <th scope="col" class="n">{w.label}<span class="xs muted block">满分 {w.max}</span></th>)}
+          <th scope="col" class="n">已评合计<span class="xs muted block">满分 {ratedMax}</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {table.map((x) => (
+          <tr data-brand={x.b.id}>
+            <td class="lead" data-label="品牌"><a href={x.b.url}>{x.b.display}</a></td>
+            {rated.map((w) => <td class="n" data-label={w.label}>{fmtPts(x.s.dims[w.key])}</td>)}
+            <td class="n" data-label={`已评合计（满分 ${ratedMax}）`}><strong>{x.s.ratedTotal}</strong></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <h3>怎样结合预算看分数</h3>
+      <p>
+        分数回答的是“按这套规则，谁的条件更好”，不回答“哪一档适合我”。{dimLabel('price')}得分高，说明起步和维持一年花得少，但不说明流量够不够用；{dimLabel('unit')}得分高，说明每 GB 便宜，但往往要买大档或一次付清年费。比较实际的顺序是：先按每月预算和自己的用量缩小范围（见 <a href="/budget/">预算规划</a> 与 <a href="/calculator/">成本计算器</a>），再用分数比较剩下的几家。
+      </p>
+      <p>
+        也不要过度解读小差距。{facts.length} 家的已评合计在 {Math.min(...totals)}–{Math.max(...totals)} 分之间，按分数排好后，{gaps.length} 组相邻品牌里有 {smallGaps} 组相差不到 {SMALL_GAP} 分。这么小的差距，换一个资料写法、多一种付款方式就可能反过来，不足以说明谁更划算。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="编辑推荐与评分是两回事" id="editorial">
+    <div class="prose">
+      <p>
+        首页的品牌顺序是站方指定的编辑推荐顺序，只标注为“编辑推荐”，不是按分数排出的名次。评分公式的输入只有套餐价格、流量和资料里写明的规则条款，推广关系、佣金或品牌方付费都不进入计算，也没有任何手动加减分。两者的差别在数据上一目了然：编辑推荐顺序排在最前的{firstEditorial.display}，在上表中按已评合计排在第 {editorialRank} 位；{facts.length} 家品牌里，编辑推荐位置与上表位置相同的有 {samePos} 家。本站与品牌之间的推广关系见 <a href="/disclosure/">利益披露</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="数据来源与时间" id="sources">
+    <div class="prose">
+      <p>
+        已评的 {rated.length} 项只用一类来源：站方整理的品牌资料（共 {brands.length} 家，数据日期 {DATA_DATE}），用到其中的套餐价格、流量、付款周期、设备与客户端、客服与退款说明。优惠码和实测记录都不进入评分，实测只在实测档案里单独呈现。金额单位为人民币（{sources.currency}），时间均为 {sources.timezone}。资料更新后评分随之重算；锚点和规则是固定的，新收录品牌不会改变已有品牌的得分。每类资料的来源和更新记录见 <a href="/data-sources/">数据来源</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="这套评分的局限" id="limits">
+    <ul class="grid gap-3 md:grid-cols-2">
+      <li class="card card-tight min-w-0 small"><strong>资料没有逐家核验。</strong>价格、流量和条款来自品牌资料库，购买时以品牌结算页和条款为准；资料一变，得分就会变。</li>
+      <li class="card card-tight min-w-0 small"><strong>条款按关键词归纳。</strong>灵活性与售后两项靠资料文字判断，写法含糊的按“未注明”处理，可能低估个别品牌。</li>
+      <li class="card card-tight min-w-0 small"><strong>锚点和权重是本站的判断。</strong>它们不是行业标准；换一组锚点或权重，得分和先后都会变。</li>
+      <li class="card card-tight min-w-0 small"><strong>只看常规套餐的原价。</strong>限时档、独享定制和优惠码都不进入价格两项；不限时流量包只在灵活性里体现。</li>
+      <li class="card card-tight min-w-0 small"><strong>不反映网络质量。</strong>{ratedMax} 分制的分数只涉及价格、流量单价、套餐选择和售后条款，速度和稳定性要另看实测记录。</li>
+      <li class="card card-tight min-w-0 small"><strong>不代表个人适配。</strong>同样的分数，对用量很小和用量很大的人意义不同，选购前请结合自己的预算和用量。</li>
+    </ul>
+  </Section>
+
+  <Section title="查看各品牌得分的计算过程" id="value-score" desc="选择品牌查看每项得分用到的原始数值，或输入自己的数字试算价格两项。">
+    <ValueScore />
+  </Section>
+
+  <Faq owner="/methodology/" />
+</Base>

@@ -1,0 +1,256 @@
+---
+// /plans/non-expiring/ 不限时（一次性）流量包：完整清单、“不限时/永久”的含义、与月付订阅的换算比较、设备与续费条件。
+// 轻度用户在两种低频方案之间的取舍在 /users/light/，本页是该套餐类型的清单与规则说明。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, regularOffers, summaryOf, DATA_DATE } from '../../../lib/data.ts';
+import { USAGE_RATES, fmtCNY, fmtGB, fmtPerGB, round } from '../../../lib/pricing.ts';
+
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+const names = (xs: string[]) => xs.join('、');
+
+// ---------- 完整清单（按每 GB 成本升序） ----------
+// 取 regularOffers：已排除独享定制与限时活动档（isLimited 不会把名称里的“不限时”当成限时）。
+const packs = regularOffers
+  .filter((o) => o.type === 'non-expiring' && o.totalGB != null && o.perGB != null)
+  .sort((a, b) => (a.perGB as number) - (b.perGB as number) || a.price - b.price);
+if (packs.length === 0) throw new Error('/plans/non-expiring/: 没有不限时流量包数据');
+const packBrandIds = [...new Set(packs.map((o) => o.brandId))];
+const withPack = brands.filter((b) => packBrandIds.includes(b.id));
+const withoutPack = brands.filter((b) => !packBrandIds.includes(b.id));
+const perGBs = packs.map((o) => o.perGB as number);
+const prices = packs.map((o) => o.price);
+const sizes = packs.map((o) => o.totalGB as number);
+const lowest = packs[0];
+// 每 GB 成本最低的前 N 个包里，容量大于全部流量包容量中位数的个数
+const sizeMed = median(sizes);
+const TOP_N = Math.min(10, packs.length);
+const topBig = packs.slice(0, TOP_N).filter((o) => (o.totalGB as number) > sizeMed).length;
+
+// 同一品牌内：大包是否比小包单价低
+const sizeSteps = withPack
+  .map((b) => {
+    const ps = packs.filter((o) => o.brandId === b.id).sort((x, y) => (x.totalGB as number) - (y.totalGB as number));
+    return ps.length >= 2 ? { b, small: ps[0], big: ps[ps.length - 1] } : null;
+  })
+  .filter((s): s is NonNullable<typeof s> => s != null);
+const bigCheaper = sizeSteps.filter((s) => (s.big.perGB as number) < (s.small.perGB as number));
+const exSize = bigCheaper[0] ?? null;
+const singlePackBrands = withPack.filter((b) => packs.filter((o) => o.brandId === b.id).length === 1).map((b) => b.display);
+
+// ---------- 与本品牌入门月付的换算比较 ----------
+const USE_CASES = [20, 50, 100]; // 假设的每月用量（GB），仅用于演示换算
+const compare = withPack
+  .map((b) => {
+    const entry = summaryOf(b.id).entry;
+    const pack = packs.filter((o) => o.brandId === b.id).sort((x, y) => x.price - y.price)[0];
+    if (!entry || entry.monthlyGB == null || !pack) return null;
+    const perGB = pack.perGB as number;
+    const total = pack.totalGB as number;
+    return {
+      b,
+      entry,
+      entryGB: entry.monthlyGB,
+      pack,
+      // 分界用量：每月用量低于它时，流量包折合月支出低于入门月付
+      crossGB: Math.min(entry.price / perGB, entry.monthlyGB),
+      cases: USE_CASES.map((n) => ({ n, months: total / n, perMonth: n * perGB, fits: n <= (entry.monthlyGB as number), cheaper: n * perGB < entry.price })),
+    };
+  })
+  .filter((c): c is NonNullable<typeof c> => c != null)
+  .sort((x, y) => (x.pack.perGB as number) - (y.pack.perGB as number));
+const ex = compare[0] ?? null;
+const crossGBs = compare.map((c) => c.crossGB);
+const perGBMults = compare.filter((c) => c.entry.perGB != null).map((c) => (c.pack.perGB as number) / (c.entry.perGB as number));
+const cheaperCount = USE_CASES.map((n, i) => ({ n, count: compare.filter((c) => c.cases[i].cheaper).length }));
+// 用量越大越难低于月付，计数为 0 的情形合并成一句
+const cheaperZero = cheaperCount.filter((x) => x.count === 0).map((x) => x.n);
+const cheaperText = [
+  ...cheaperCount.filter((x) => x.count > 0).map((x) => `每月 ${x.n} GB 时，流量包折合月支出低于入门月付的有 ${x.count} 家`),
+  ...(cheaperZero.length > 0 ? [`每月 ${cheaperZero.join(' GB、')} GB 时没有一家低于入门月付`] : []),
+].join('；');
+const v1080 = USAGE_RATES.find((r) => r.key === 'v1080');
+const web = USAGE_RATES.find((r) => r.key === 'web');
+
+// ---------- 名称里的“永久” ----------
+const permanentNamed = packs.filter((o) => /永久|永不/.test(o.planName));
+const permanentBrands = [...new Set(permanentNamed.map((o) => o.brandName))];
+const neverExpireRule = brands.filter((b) => b.trafficRules.some((r) => /永不过期/.test(r))).map((b) => b.display);
+
+// ---------- 设备限制、重置与续费、优惠码 ----------
+const deviceLimited = packs.filter((o) => /限\s*\d+\s*台/.test(o.note ?? '')).sort((a, b) => (a.totalGB as number) - (b.totalGB as number));
+const deviceLimitedBrands = [...new Set(deviceLimited.map((o) => o.brandName))];
+const deviceLimitedIds = new Set(deviceLimited.map((o) => o.brandId));
+// 设备说明把周期套餐和流量包分开写的品牌（备注里已写明上限的不重复列出）
+const deviceSplit = withPack.filter((b) => !deviceLimitedIds.has(b.id) && /流量包/.test(b.devices['设备数'] ?? ''));
+// 设备说明只写了周期套餐、没有提到流量包的品牌
+const devicePeriodOnly = withPack.filter((b) => !deviceLimitedIds.has(b.id) && /周期套餐/.test(b.devices['设备数'] ?? '') && !/流量包/.test(b.devices['设备数'] ?? ''));
+const renewNoted = packs.filter((o) => /重置|续费/.test(o.note ?? ''));
+const codeNo = [...new Set(packs.filter((o) => o.discount === 'no').map((o) => o.brandName))];
+const codeYes = [...new Set(packs.filter((o) => o.discountedPrice != null).map((o) => o.brandName))];
+const codeUnknown = [...new Set(packs.filter((o) => o.discount === 'unknown').map((o) => o.brandName))];
+
+// 另一种低频方案：年付小包
+const smallOffers = regularOffers.filter((o) => o.type === 'annual-small');
+const smallPrices = smallOffers.map((o) => o.price);
+const withoutPackAllSmall = withoutPack.every((b) => smallOffers.some((o) => o.brandId === b.id));
+---
+<Base path="/plans/non-expiring/">
+  <p slot="lead">
+    不限时流量包是一次买断一个流量总量、不按月清零的套餐。{brands.length} 家品牌里有 {withPack.length} 家出售，共 {packs.length} 个，容量 {fmtGB(minOf(sizes))} 到 {fmtGB(maxOf(sizes))}，实付 {fmtCNY(minOf(prices))}–{fmtCNY(maxOf(prices))}，每 GB 成本 {fmtPerGB(minOf(perGBs))} 到 {fmtPerGB(maxOf(perGBs))}。本页给出完整清单，并说明“不限时”到底承诺了什么。
+  </p>
+
+  <Section title="不限时流量包完整清单" id="pack-list" desc="一次性付款、一次性到账的流量包；没有购买周期，因此不显示折合月费。">
+    <OfferTable
+      rows={packs}
+      cols={['brand', 'plan', 'total', 'price', 'perGB', 'note']}
+      caption={`按每 GB 成本从低到高排序，相同按实付金额从低到高 · 共 ${packs.length} 个 · 数据日期 ${DATA_DATE} · 排序与编辑推荐顺序无关`}
+    />
+    <div class="prose mt-6">
+      <p>
+        表中每 GB 成本最低的是 {lowest.brandName}「{lowest.planName}」：{fmtGB(lowest.totalGB)} 实付 {fmtCNY(lowest.price)}，合 {fmtPerGB(lowest.perGB)}。{topBig * 2 > TOP_N && `不过每 GB 成本最低的 ${TOP_N} 个包里，有 ${topBig} 个容量大于全部流量包容量的中位数（${fmtGB(sizeMed)}），一次要付的钱也多；`}如果用得很慢，大包意味着把更多的钱预先交出去，等待更长的时间才用完。备注栏是品牌资料中的原文说明，为空表示资料没有额外条件，不等于没有条件。
+      </p>
+      <p>
+        {sizeSteps.length > 0 && (bigCheaper.length === sizeSteps.length
+          ? `${sizeSteps.length} 家品牌提供两种及以上容量，每一家都是最大容量包的每 GB 成本低于最小容量包。`
+          : `${sizeSteps.length} 家品牌提供两种及以上容量，其中 ${bigCheaper.length} 家的最大容量包每 GB 成本低于最小容量包。`)}
+        {exSize && `例如 ${exSize.b.display}：${fmtGB(exSize.small.totalGB)} 包 ${fmtCNY(exSize.small.price)}（${fmtPerGB(exSize.small.perGB)}），${fmtGB(exSize.big.totalGB)} 包 ${fmtCNY(exSize.big.price)}（${fmtPerGB(exSize.big.perGB)}）。`}
+        {singlePackBrands.length > 0 && `只有一种容量可选的是 ${names(singlePackBrands)}。`}
+      </p>
+      <p>
+        {withoutPack.length > 0
+          ? `资料中没有不限时流量包的品牌有 ${withoutPack.length} 家：${names(withoutPack.map((b) => b.display))}。${withoutPackAllSmall ? '这些品牌的低频用户只能在月付和年付小包之间选。' : ''}`
+          : '当前收录的品牌都有不限时流量包。'}
+      </p>
+    </div>
+  </Section>
+
+  <Section title="“不限时”“永久”是什么意思" id="meaning">
+    <div class="prose">
+      <p>
+        各品牌对这类套餐的叫法不一：不限时、单次、流量包，也有直接写“永久”的。清单中名称带“永久”或“永不”字样的有 {permanentNamed.length} 个，来自 {names(permanentBrands)}{neverExpireRule.length > 0 && `；${names(neverExpireRule)} 的流量规则里写的是“永不过期，用完为止”`}。
+      </p>
+      <p>
+        这些说法指的是同一件事：<strong>流量没有按月或按年的失效日期</strong>。它与周期套餐相对——周期套餐到了重置日，没用完的额度清零；流量包则一直留在账户里，直到用完。它并不意味着：
+      </p>
+      <ul>
+        <li><strong>服务会一直存在。</strong>流量能用的前提是品牌还在运营、账户正常。服务调整或停止时，“永久”二字不构成终身可用的承诺。</li>
+        <li><strong>条款不会变。</strong>节点范围、设备数、倍率等规则由品牌制定，购买后仍可能调整。</li>
+        <li><strong>速度或线路与周期套餐相同。</strong>资料大多没有单独说明流量包使用的线路，有疑问应在购买前向客服确认。</li>
+      </ul>
+      <p>
+        所以更稳妥的理解是：在服务持续运营、条款不变的前提下，这份流量不会因为时间到了而作废。把一个大容量包当作“多年不用再付费”的方案，是在用今天的钱押注品牌未来几年的状况。两个词的细微差别和常见误读，见 <a href="/articles/non-expiring-vs-permanent-plans/">不限时与永久套餐的区别</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="流量包和月付订阅怎么比" id="pack-vs-subscription" desc="流量包没有月费，只有先假设每月用多少，才能和按月套餐放在一起比。">
+    <div class="prose">
+      <p>
+        下表对每个有流量包的品牌，取它实付金额最低的一个包，和同品牌的入门月付档对比。三种情形分别是<strong>按每月用 {USE_CASES.join(' GB、')} GB 的假设</strong>：算出这个包能用几个月，以及平摊下来相当于每月花多少钱。
+        {v1080 && web && `作为参照，按常见码率粗略估算，${USE_CASES[0]} GB 大约是 ${round(USE_CASES[0] / v1080.gbPerHour, 0)} 小时的 1080p 视频，或 ${round(USE_CASES[0] / web.gbPerHour, 0)} 小时的图文浏览。`}
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>各品牌最低价流量包与入门月付的换算比较 · 按流量包每 GB 成本从低到高排序 · 每月用量为假设值 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌</th>
+          <th scope="col">流量包</th>
+          <th scope="col">入门月付档</th>
+          {USE_CASES.map((n) => <th scope="col">每月用 {n} GB</th>)}
+          <th scope="col" class="n">分界用量</th>
+        </tr>
+      </thead>
+      <tbody>
+        {compare.map((c) => (
+          <tr data-brand={c.b.id}>
+            <td class="lead" data-label="品牌"><a href={c.b.url}>{c.b.display}</a></td>
+            <td data-label="流量包">{fmtGB(c.pack.totalGB)}，{fmtCNY(c.pack.price)}<span class="xs muted">（{fmtPerGB(c.pack.perGB)}）</span></td>
+            <td data-label="入门月付档">{fmtCNY(c.entry.price)}/月，{fmtGB(c.entryGB)}</td>
+            {c.cases.map((k) => (
+              <td data-label={`每月用 ${k.n} GB`}>
+                <span>
+                  可用 {round(k.months, 1)} 个月，折合 {fmtCNY(k.perMonth, 2)}/月
+                  <span class:list={['xs', k.cheaper ? 'tag tag-emerald' : 'muted']}>{k.cheaper ? '低于月付' : k.fits ? '不低于月付' : '超出入门档流量'}</span>
+                </span>
+              </td>
+            ))}
+            <td class="n" data-label="分界用量">约 {round(c.crossGB, 0)} GB/月</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="small muted mt-3">
+      折合月支出 = 每月用量 × 流量包每 GB 成本。“分界用量”= 入门月付 ÷ 流量包每 GB 成本：每月用量低于它时，流量包平摊下来比入门月付省；高于它时，月付更省。
+    </p>
+    <div class="prose mt-6">
+      {ex && (
+        <>
+          <h3>计算示例</h3>
+          <p>
+            以表中首行的 {ex.b.display} 为例。「{ex.pack.planName}」{fmtGB(ex.pack.totalGB)} 实付 {fmtCNY(ex.pack.price)}，合 {fmtPerGB(ex.pack.perGB)}；它的入门月付「{ex.entry.planName}」是 {fmtCNY(ex.entry.price)}/月、每月 {fmtGB(ex.entryGB)}。
+            {ex.cases.map((k) => `按每月用 ${k.n} GB 的假设，这个包可用 ${round(k.months, 1)} 个月，折合每月 ${fmtCNY(k.perMonth, 2)}，${k.cheaper ? '低于' : '不低于'}月付价`).join('；')}。
+            两条线在每月约 {round(ex.crossGB, 0)} GB 处交叉。
+          </p>
+        </>
+      )}
+      <p>
+        放到全部 {compare.length} 家来看：{cheaperText}。分界用量在约 {round(minOf(crossGBs), 0)} 到 {round(maxOf(crossGBs), 0)} GB/月之间，各家差别不小。分界点普遍偏低的原因在于单价：这些流量包的每 GB 成本是同品牌入门月付档的 {round(minOf(perGBMults), 1)} 到 {round(maxOf(perGBMults), 1)} 倍——月付把一大份流量按月打包卖给你，流量包则是按量零售。
+      </p>
+      <p>
+        由此可以得到一个朴素的判断方法：流量包适合<strong>用量小而且不连续</strong>的人。每月用量长期高于分界用量时，按月订阅更省；有的月份用、有的月份完全不用时，月付空转的那些月份是纯支出，流量包则没有这个问题。还有一类介于两者之间的方案是年付小包，一次实付 {fmtCNY(minOf(smallPrices))} 起、按月发放流量，适合每月都用但用得少的人，见 <a href="/plans/annual/">年付套餐成本研究</a>。低频用户在这几种方案之间如何取舍，<a href="/users/light/">轻度使用用户</a> 页有专门讨论。
+      </p>
+      <p>
+        表里的换算有两个没有计入的因素。一是时间风险：包能用的月数越长，中途遇到服务或条款变化的可能越大。二是预付金额：流量包是一次付清的，折合月支出再低，下单那天付出的仍是整笔包价。不确定自己的用量，可以先用 <a href="/knowledge/traffic/">流量需求估算</a> 估一个数，或参考 <a href="/articles/unused-traffic-waste/">没用完的流量算不算浪费</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="设备限制、重置与优惠码" id="conditions">
+    <div class="prose">
+      <h3>设备数</h3>
+      <p>
+        周期套餐“不限设备”的品牌，流量包未必沿用同样的规则。
+        {deviceLimited.length > 0
+          ? `清单备注中写明设备上限的有 ${names(deviceLimitedBrands)}：${names(deviceLimited.map((o) => `${fmtGB(o.totalGB)} 包${o.note}`))}。`
+          : '当前清单的备注中没有写明设备上限的流量包。'}
+        {deviceSplit.length > 0 && `另外，以下品牌的设备说明把周期套餐和流量包分开表述，购买前应确认流量包适用哪一条：${deviceSplit.map((b) => `${b.display}（${b.devices['设备数']}）`).join('；')}。`}
+        {devicePeriodOnly.length > 0 && `${devicePeriodOnly.map((b) => `${b.display} 的设备说明写的是“${b.devices['设备数']}”`).join('；')}，只针对周期套餐，没有提到流量包，购买前应确认流量包是否同样适用。`}
+        其余品牌的资料没有单独说明流量包的设备规则。设备数的常见限制方式见 <a href="/knowledge/device-limits/">设备限制</a> 页。
+      </p>
+      <h3>用完之后</h3>
+      <p>
+        流量用完，这个包就结束了，需要再买。
+        {renewNoted.length > 0
+          ? `资料写明重置或续费有优惠的有：${renewNoted.map((o) => `${o.brandName}「${o.planName}」（${fmtGB(o.totalGB)} 包，${o.note}）`).join('；')}。`
+          : '当前资料没有品牌写明流量包的重置或续费优惠。'}
+        这类优惠能否叠加、是否限期，资料没有进一步说明。
+      </p>
+      <h3>优惠码</h3>
+      <p>
+        {codeNo.length > 0 && `按优惠码资料写明的适用与排除范围判断，流量包不能用码的有 ${names(codeNo)}。`}
+        {codeYes.length > 0 && `明确适用的有 ${names(codeYes)}。`}
+        {codeUnknown.length > 0 && `${names(codeUnknown)} 的资料没有写清流量包是否适用或没有注明折扣幅度，本站不推算折后价。`}
+        各码的条件见 <a href="/knowledge/discounts/">优惠与折扣</a>。
+      </p>
+      <h3>购买前建议确认的事项</h3>
+      <ul>
+        <li>流量包与周期套餐能否同时存在于一个账户，扣量的先后顺序如何。</li>
+        <li>流量包可用的节点范围、倍率是否与周期套餐一致。</li>
+        <li>账户长期不登录是否会被清理，以及品牌对“长期有效”的书面表述。</li>
+        <li>是否支持退款、未用完的流量如何处理（参见 <a href="/knowledge/refund/">退款与风险</a>）。</li>
+      </ul>
+      <p class="small muted">
+        本页金额为 {DATA_DATE} 的资料标价，以品牌结算页为准。一次性流量包不参与本站按月费划分的预算档和入门价比较；各类套餐的总体差别见 <a href="/plans/">套餐比较</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

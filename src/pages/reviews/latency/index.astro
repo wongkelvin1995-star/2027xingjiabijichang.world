@@ -1,0 +1,337 @@
+---
+// /reviews/latency/ 节点延迟实测：按“品牌 × 地区”呈现延迟面板的数值，解释客户端延迟读数的含义、范围与超时的读法。
+// 与 /reviews/peak-hours/ 使用同一批面板，但那一页按一天中的时段组织并讨论负载差异；本页不展开时段话题。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import BenchmarkCard from '../../../components/BenchmarkCard.astro';
+import BenchmarkFigure from '../../../components/BenchmarkFigure.astro';
+import { benchmarks, benchmarkImages, getBrand, DATA_DATE, type Benchmark, type RegionLatency } from '../../../lib/data.ts';
+
+type Panel = Benchmark & { summary: NonNullable<Benchmark['summary']> };
+const isPanel = (t: Benchmark): t is Panel => t.kind === 'latency-panel' && !t.pending && t.summary != null;
+const names = (xs: string[]) => xs.join('、');
+const isStr = (v: string | null | undefined): v is string => v != null && v !== '';
+const isNum = (v: number | null | undefined): v is number => v != null;
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明');
+const brandOf = (t: Benchmark) => getBrand(t.brandId);
+
+// 面板按测试时间先后排列（日期为区间的按起始日，同日按时段）。这只是时间顺序，不是名次。
+const panels = benchmarks.filter(isPanel).sort((a, b) => (a.testDate ?? '').localeCompare(b.testDate ?? '') || (a.testTime ?? '').localeCompare(b.testTime ?? ''));
+const pendingPanels = benchmarks.filter((t) => t.kind === 'latency-panel' && t.pending);
+if (panels.length === 0) throw new Error('/reviews/latency/: 没有可展示的延迟面板');
+const imagesFor = (t: Benchmark) => benchmarkImages.filter((i) => i.kind === 'latency-panel' && i.brandId === t.brandId);
+
+// ---------- 品牌 × 地区 ----------
+const REGION_ORDER = ['香港', '台湾', '日本', '新加坡', '美国'];
+const seenRegions = [...new Set(panels.flatMap((t) => t.regions.map((r) => r.region)))];
+const regionCols = [...REGION_ORDER.filter((r) => seenRegions.includes(r)), ...seenRegions.filter((r) => !REGION_ORDER.includes(r))];
+const cell = (t: Benchmark, region: string): RegionLatency | null => t.regions.find((r) => r.region === region) ?? null;
+
+const regionStats = regionCols.map((region) => {
+  const cells = panels.map((t) => cell(t, region)).filter((r): r is RegionLatency => r != null);
+  const avgs = cells.map((r) => r.avgMs).filter(isNum);
+  const mins = cells.map((r) => r.minMs).filter(isNum);
+  const maxs = cells.map((r) => r.maxMs).filter(isNum);
+  const nodes = sum(cells.map((r) => r.nodes));
+  const responded = sum(cells.map((r) => r.responded));
+  return {
+    region, panelN: cells.length, readN: avgs.length, nodes, responded, timeouts: nodes - responded,
+    avgLow: avgs.length ? Math.min(...avgs) : null, avgHigh: avgs.length ? Math.max(...avgs) : null,
+    msLow: mins.length ? Math.min(...mins) : null, msHigh: maxs.length ? Math.max(...maxs) : null,
+  };
+});
+// 各面板均值相差最大的地区（用于说明“测量口径不同”）
+const spreadRegion = [...regionStats].filter((s) => s.avgLow != null && s.avgHigh != null).sort((a, b) => ((b.avgHigh as number) - (b.avgLow as number)) - ((a.avgHigh as number) - (a.avgLow as number)))[0] ?? null;
+const timeoutRegions = regionStats.filter((s) => s.timeouts > 0).sort((a, b) => b.timeouts - a.timeouts);
+
+// ---------- 汇总与环境字段 ----------
+const totalNodes = sum(panels.map((t) => t.summary.nodes ?? 0));
+const totalResponded = sum(panels.map((t) => t.summary.responded ?? 0));
+const totalTimeouts = sum(panels.map((t) => t.summary.timeouts ?? 0));
+const nodeCounts = panels.map((t) => t.summary.nodes).filter(isNum);
+const distinctSlots = new Set(panels.map((t) => t.testTime)).size;
+const exactPanels = panels.filter((t) => t.testDate != null && t.testDateEnd == null);
+const rangePanels = panels.filter((t) => t.testDate != null && t.testDateEnd != null);
+const rangeTexts = [...new Set(rangePanels.map(dateOf))];
+const locValues = [...new Set(panels.map((t) => t.testLocation).filter(isStr))];
+const ispN = panels.filter((t) => t.isp != null).length;
+const toolN = panels.filter((t) => t.testTool != null).length;
+const protoPanels = panels.filter((t) => t.protocol != null);
+const scopePanels = panels.filter((t) => t.scope != null);
+const sourceTypes = [...new Set(panels.map((t) => t.sourceType))];
+const disclaimers = [...new Set(panels.map((t) => t.disclaimer).filter(isStr))];
+const verifyTexts = [...new Set(panels.map((t) => t.verificationStatus))];
+
+// ---------- 读数偏低的地区：说明用阈值，不是评价标准 ----------
+const LOW_MS = 30;
+const lowCells = panels.flatMap((t) => t.regions.filter((r) => r.avgMs != null && r.avgMs < LOW_MS).map((r) => ({ t, r })));
+const lowBrands = [...new Set(lowCells.map((x) => brandOf(x.t).display))];
+const lowRegions = regionCols.filter((region) => lowCells.some((x) => x.r.region === region));
+// 物理下限估算（一般常识的约值，不是测得的数据）：信号在光纤里每毫秒约传播 200 公里；
+// 海南岛南端（三亚一带）到新加坡的直线距离约 2,000 公里，往返单是传播就要约 20 ms。内地多数地方离新加坡更远。
+const FIBER_KM_PER_MS = 200;
+const FAR: Record<string, { from: string; km: number }> = { 新加坡: { from: '海南岛南端', km: 2000 } };
+const panelBrandN = new Set(panels.map((t) => t.brandId)).size;
+const maxPanelsPerBrand = Math.max(...[...new Set(panels.map((t) => t.brandId))].map((id) => panels.filter((t) => t.brandId === id).length));
+// 资料注明截图里有节点没有展示出来（未计入统计）的面板
+const hiddenPanels = panels.filter((t) => /未展示/.test(t.summary.raw));
+const floorOf = (region: string) => {
+  const d = FAR[region];
+  return d ? Math.round((2 * d.km) / FIBER_KM_PER_MS) : null;
+};
+const belowFloor = panels.flatMap((t) =>
+  t.regions
+    .filter((r) => {
+      const f = floorOf(r.region);
+      return f != null && r.minMs != null && r.minMs < f;
+    })
+    .map((r) => ({ t, r, floor: floorOf(r.region) as number })),
+);
+const floorRegions = [...new Set(belowFloor.map((x) => x.r.region))];
+const allBelowFloor = belowFloor.length > 0 && belowFloor.every((x) => x.r.maxMs != null && x.r.maxMs < x.floor);
+const lowNear = lowRegions.filter((region) => FAR[region] == null);
+// 同一张面板里，新加坡节点的最低读数反而比香港低
+const sgBelowHk = panels
+  .map((t) => ({ t, sg: cell(t, '新加坡')?.minMs ?? null, hk: cell(t, '香港')?.minMs ?? null }))
+  .filter((x): x is { t: Panel; sg: number; hk: number } => x.sg != null && x.hk != null && x.sg < x.hk);
+// 面板里记录的 DIRECT（不经节点直连）读数；找出地区均值不高于直连读数的情况
+const directOf = (t: Benchmark) => {
+  const m = /DIRECT\s+(\d+(?:\.\d+)?)\s*ms/.exec(t.auxiliary ?? '');
+  return m ? Number(m[1]) : null;
+};
+const directCases = panels
+  .map((t) => ({ t, direct: directOf(t) }))
+  .filter((x): x is { t: Panel; direct: number } => x.direct != null)
+  .map((x) => ({ ...x, below: x.t.regions.filter((r) => r.avgMs != null && r.avgMs <= x.direct) }))
+  .filter((x) => x.below.length > 0);
+
+// ---------- 范围、响应率、单节点地区的示例 ----------
+const spreads = panels.flatMap((t) => t.regions.filter((r) => r.minMs != null && r.maxMs != null && r.avgMs != null).map((r) => ({ t, r, min: r.minMs as number, max: r.maxMs as number, avg: r.avgMs as number })));
+const widest = [...spreads].sort((a, b) => (b.max - b.min) - (a.max - a.min))[0] ?? null;
+const narrowest = spreads.filter((s) => s.r.nodes > 1).sort((a, b) => (a.max - a.min) - (b.max - b.min))[0] ?? null;
+const widestSkewLow = widest != null && widest.avg - widest.min < widest.max - widest.avg;
+const singleNodeCells = panels.flatMap((t) => t.regions.filter((r) => r.nodes === 1).map((r) => ({ t, r })));
+const fewest = [...panels].sort((a, b) => (a.summary.nodes ?? Infinity) - (b.summary.nodes ?? Infinity))[0];
+const mostTimeouts = [...panels].sort((a, b) => (b.summary.timeouts ?? 0) - (a.summary.timeouts ?? 0))[0];
+const showRatePair = fewest.testId !== mostTimeouts.testId && (fewest.summary.timeouts ?? 0) > 0 && (mostTimeouts.summary.timeouts ?? 0) > 0;
+
+const toc = [
+  { href: '#matrix', label: '地区均值对照' },
+  { href: '#panels', label: '各品牌面板' },
+  { href: '#anomalies', label: '超时与异常节点' },
+  { href: '#what-it-measures', label: '延迟量的是什么' },
+  { href: '#no-ranking', label: '为什么不能排名' },
+];
+---
+<Base path="/reviews/latency/">
+  <p slot="lead">
+    本页集中展示{panelBrandN === panels.length ? ` ${panels.length} 家品牌各一张节点延迟面板` : ` ${panelBrandN} 家品牌的 ${panels.length} 张节点延迟面板`}：合计 {totalNodes} 个被测节点的地区均值、最低最高值和超时情况，来源类型均为“{names(sourceTypes)}”。看读数之前先记住一点：这些面板取自 {distinctSlots} 个不同的时段，只能对照着读，不能用来排名。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={t.href} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="各品牌地区均值对照" id="matrix" desc="每一行是一张面板，每一列是一个地区全部节点的平均延迟。">
+    <div class="callout callout-warn mb-4" role="note">
+      <p><strong>这张表用来阅读，不是名次表。</strong>{panels.length} 张面板分别取自：{panels.map((t) => `${brandOf(t).display}（${dateOf(t)} ${t.testTime ?? ''}）`).join('；')}。时段不同，网络负载就不同，同一条线路换一个时段，读数也可能不一样。表中的数字适合横着读，看同一个品牌各地区之间的差别；不适合竖着比哪一家更低。</p>
+    </div>
+    <table class="dtable">
+      <caption>各品牌延迟面板的地区平均延迟 · 行按测试时间先后排列（日期为区间的按起始日）· 来源类型：{names(sourceTypes)} · 数据日期 {DATA_DATE} · 各行取自不同时段，不可排名</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌与测试时间</th>
+          {regionCols.map((region) => <th scope="col" class="n">{region}</th>)}
+          <th scope="col" class="n">全部节点</th>
+        </tr>
+      </thead>
+      <tbody>
+        {panels.map((t) => (
+          <tr data-brand={t.brandId}>
+            <td class="lead" data-label="品牌与测试时间">
+              <a href={brandOf(t).url}>{brandOf(t).display}</a>
+              <span class="xs muted block font-normal num">{dateOf(t)} {t.testTime}</span>
+            </td>
+            {regionCols.map((region) => {
+              const r = cell(t, region);
+              return (
+                <td class="n" data-label={region}>
+                  {r == null ? (
+                    <span class="muted">未测</span>
+                  ) : (
+                    <span>
+                      {r.avgMs != null ? <span class="num">{r.avgMs} ms</span> : <span class="tag tag-warn">超时</span>}
+                      <span class="xs muted block">{r.responded}/{r.nodes} 个响应</span>
+                    </span>
+                  )}
+                </td>
+              );
+            })}
+            <td class="n" data-label="全部节点">
+              <span>
+                <span class="num">{t.summary.avgMs ?? '—'} ms</span>
+                <span class="xs muted block">{t.summary.responded ?? '—'}/{t.summary.nodes ?? '—'} 个响应</span>
+              </span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="small muted mt-3">
+      平均延迟只统计有读数的节点，不含超时；“4/5 个响应”表示该地区 5 个节点里有 4 个当次给出了读数。地区均值照录原始资料，本站没有重新计算。
+    </p>
+
+    <h3 class="mt-8 mb-3">换一个方向：按地区看读数的分布</h3>
+    <table class="dtable">
+      <caption>{panels.length} 张面板按地区合计 · “各面板均值范围”是各面板该地区平均延迟的最小值到最大值，不对应任何品牌的名次 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">地区</th><th scope="col" class="n">含该地区的面板</th><th scope="col" class="n">节点合计</th><th scope="col" class="n">当次有读数</th><th scope="col" class="n">各面板均值范围</th><th scope="col" class="n">单个节点读数范围</th></tr>
+      </thead>
+      <tbody>
+        {regionStats.map((s) => (
+          <tr>
+            <td class="lead" data-label="地区">{s.region}</td>
+            <td class="n" data-label="含该地区的面板">{s.panelN} 张</td>
+            <td class="n" data-label="节点合计">{s.nodes} 个</td>
+            <td class="n" data-label="当次有读数">{s.responded} 个</td>
+            <td class="n" data-label="各面板均值范围">{s.avgLow != null && s.avgHigh != null ? `${s.avgLow}–${s.avgHigh} ms` : '—'}</td>
+            <td class="n" data-label="单个节点读数范围">{s.msLow != null && s.msHigh != null ? `${s.msLow}–${s.msHigh} ms` : '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Section>
+
+  <Section title="各品牌延迟面板" id="panels" desc="按测试时间先后排列。每张面板给出汇总、分地区读数、资料中的节点说明和整理后的实测图。">
+    <ul class="flex flex-wrap gap-2 mb-6" aria-label="跳到某个品牌的面板">
+      {panels.map((t) => <li><a href={`#${t.testId}`} class="btn btn-ghost">{brandOf(t).display}</a></li>)}
+    </ul>
+    {panels.map((t) => {
+      const b = brandOf(t);
+      const imgs = imagesFor(t);
+      return (
+        <div class="mb-10 last:mb-0" data-panel={t.testId}>
+          <div class:list={['grid gap-4 items-start', imgs.length > 0 && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]']}>
+            <div class="min-w-0">
+              <BenchmarkCard t={t} showBrand />
+              {t.nodeNote && <p class="callout small mt-3">资料中的节点说明：{t.nodeNote}。</p>}
+              <p class="small muted mt-3">这条记录也收在 <a href={`${b.url}#${t.testId}`}>{b.display}资料页</a>，可以和该品牌的套餐价格对照着看。</p>
+            </div>
+            {imgs.length > 0 && (
+              <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 min-w-0">
+                {imgs.map((img) => <BenchmarkFigure img={img} maxWidth={352} />)}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    })}
+    {pendingPanels.length > 0 && (
+      <p class="callout callout-warn small mt-6">
+        {pendingPanels.map((t) => `${brandOf(t).display}（北京时间 ${t.testTime ?? '时段未注明'}）`).join('、')}的延迟面板尚待补图，目前没有任何读数，因此不在本页的表格里。取得原图后再录入，不会先用估计值占位；各时段的安排见 <a href="/reviews/peak-hours/">分时段实测</a>。
+      </p>
+    )}
+  </Section>
+
+  <Section title="超时与异常节点" id="anomalies" desc="平均值会把个别节点的问题盖住，所以把超时和资料单列的异常节点另外列出。">
+    <table class="dtable">
+      <caption>各面板的超时与异常节点 · 内容照录原始资料 · 行按测试时间先后排列 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col" class="n">测试节点</th><th scope="col" class="n">有读数</th><th scope="col" class="n">超时</th><th scope="col">超时节点</th><th scope="col">资料单列的异常节点</th><th scope="col">资料对节点数的表述</th></tr>
+      </thead>
+      <tbody>
+        {panels.map((t) => (
+          <tr data-brand={t.brandId}>
+            <td class="lead" data-label="品牌"><a href={`#${t.testId}`}>{brandOf(t).display}</a></td>
+            <td class="n" data-label="测试节点">{t.summary.nodes ?? '—'}</td>
+            <td class="n" data-label="有读数">{t.summary.responded ?? '—'}</td>
+            <td class="n" data-label="超时">{t.summary.timeouts ?? '—'}</td>
+            <td data-label="超时节点">{t.summary.timeoutNodes ?? ((t.summary.timeouts ?? 0) === 0 ? <span class="muted">当次没有超时</span> : <span class="muted">资料未列出名称</span>)}</td>
+            <td data-label="资料单列的异常节点">{t.abnormal ?? <span class="muted">资料未单列</span>}</td>
+            <td data-label="资料对节点数的表述" class="small max-md:text-left">{t.summary.raw.split('｜')[0]}{t.scope && `；统计口径：${t.scope}`}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {panels.length} 张面板合计 {totalNodes} 个节点，当次有读数的 {totalResponded} 个，超时 {totalTimeouts} 个。{timeoutRegions.length > 0 && `按地区看，没有读数的节点分布是：${timeoutRegions.map((s) => `${s.region} ${s.timeouts} 个`).join('、')}。`}这只是当次的情况，样本很小，不能据此说某个地区的节点更容易超时。
+      </p>
+      <p>
+        延迟测试里的“超时”，意思是客户端在限定时间内没有等到这个节点的回应。原因可能是节点当时不可用，也可能只是那一下没连上，单凭一次截图分不出来。可以确定的只有一点：超时的节点没有读数，不会计入平均延迟，所以一张面板的平均值再好看，也要同时看它有几个节点没有响应。读数明显高出同地区其他节点的，资料有时会单独列出，这类节点会把该地区的最高值和均值一起拉高。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="客户端延迟（ms）量的是什么" id="what-it-measures">
+    <div class="prose">
+      <p>
+        面板上的数字来自客户端自带的延迟测试。常见的做法是：客户端通过某个节点，向一个固定的测试地址发起一次连接，或者发一次很小的 HTTP 请求，记下从发出到收到回应用了多少毫秒。它量的是从发起连接到等来回应所花的时间，视测法不同，里面可能包含一次或几次往返。
+      </p>
+      <p>
+        有三件事它不是。它不是 ping：ping 用的是 ICMP 报文，而客户端测的是经过节点转发的 TCP 连接或 HTTP 请求，走的路径和处理方式都不一样。它不是下载速度：延迟反映的是点开网页、发出消息之后多久开始有回应，和一秒钟能传多少数据没有直接关系，测速读数另见 <a href="/reviews/speed/">网络速度实测</a>。它也不是在线率。{disclaimers.length > 0 && `资料自己的说明是：“${disclaimers[0]}”。`}
+      </p>
+      <p>
+        读数还取决于客户端怎么测：测试地址设在哪里，算的是握手还是一次完整请求，有没有复用已经建立的连接。不同的客户端和设置，量出来的数字可以相差很多。这 {panels.length} 张面板的资料里，{toolN === 0 ? '没有一张注明测试工具' : toolN === panels.length ? '每张都注明了测试工具' : `注明测试工具的只有 ${toolN} 张`}{protoPanels.length > 0 && `，注明协议的只有 ${names(protoPanels.map((t) => `${brandOf(t).display}（${t.protocol}）`))}`}。核验状态一栏写的是“{names(verifyTexts)}”。
+      </p>
+
+      {lowCells.length > 0 && (
+        <>
+          <h3>为什么有的读数低得不像跨境线路</h3>
+          <p>
+            {names(lowBrands)}的面板上，{names(lowRegions)}节点的地区均值低于 {LOW_MS} ms：{lowCells.map((x) => `${brandOf(x.t).display}的${x.r.region}节点平均 ${x.r.avgMs} ms（${x.r.minMs}–${x.r.maxMs} ms）`).join('；')}。{belowFloor.length > 0
+              ? `${lowNear.length > 0 ? `${names(lowNear)}紧挨内地，这个量级的往返本身说得通；` : ''}${names(floorRegions)}就不一样了。按一般常识估算，信号在光纤里每毫秒约走 ${FIBER_KM_PER_MS} 公里，${floorRegions.map((region) => `即使从离${region}较近的${FAR[region].from}算起，直线距离也有约 ${FAR[region].km.toLocaleString('en-US')} 公里，单是走一个来回就要约 ${floorOf(region)} ms`).join('；')}，实际的海缆路由更长，沿途设备还要处理。可${names(belowFloor.map((x) => `${brandOf(x.t).display}的${x.r.region}节点最低只有 ${x.r.minMs} ms`))}${allBelowFloor ? '，连最高读数也在这个下限以下' : ''}。${sgBelowHk.length > 0 ? `更直观的是，${sgBelowHk.map((x) => `${brandOf(x.t).display}的新加坡节点最低 ${x.sg} ms，香港节点最低 ${x.hk} ms`).join('；')}：新加坡比香港远得多，读数反而更低。` : ''}出现这类读数，比较可能的解释是：客户端量到的只是到线路入口（中转或专线的接入点）这一段，或者它的测量方式只计入了握手过程中的一部分。`
+              : '这些读数是否就是到落地节点的完整往返，资料里看不出来；比较可能的解释是：客户端量到的只是到线路入口（中转或专线的接入点）这一段，或者它的测量方式只计入了握手过程中的一部分。'}{directCases.map((x) => `${brandOf(x.t).display}的面板还记下了不经过节点、直接连接时的读数（DIRECT）${x.direct} ms，而它的${x.below.map((r) => `${r.region}节点平均 ${r.avgMs} ms`).join('、')}，并不比直连高。`).join('')}
+          </p>
+          <p>
+            这不等于说读数有错，只是它量的东西和“从你这里到落地节点的往返时间”不是同一件事。这类读数可以用来看同一张面板里各节点是否一致、有没有掉队的，不宜理解成到某地只需要这么短的时间，更不能拿去和别的面板比快慢。{spreadRegion && `同是${spreadRegion.region}节点，${spreadRegion.readN} 张面板的地区均值从 ${spreadRegion.avgLow} ms 到 ${spreadRegion.avgHigh} ms 不等，差别这样大，更像是测量口径不同，而不只是线路不同。`}
+          </p>
+        </>
+      )}
+
+      <h3>怎么读平均值、范围和响应率</h3>
+      <ul>
+        <li>
+          <strong>平均值要和响应率一起看。</strong>平均延迟不含超时节点，节点越少，一个超时对响应率的影响越大。{showRatePair && `${brandOf(fewest).display}当次只测了 ${fewest.summary.nodes} 个节点，${fewest.summary.timeouts} 个超时，响应率是 ${fewest.summary.responseRate}%；${brandOf(mostTimeouts).display}测了 ${mostTimeouts.summary.nodes} 个节点，${mostTimeouts.summary.timeouts} 个超时，响应率 ${mostTimeouts.summary.responseRate}%。两个百分比接近，背后的超时个数并不相同。`}
+        </li>
+        <li>
+          <strong>范围比均值更能看出节点是否一致。</strong>{narrowest && `范围窄，说明这个地区的节点读数彼此接近，例如${brandOf(narrowest.t).display}的${narrowest.r.region}节点（${narrowest.r.nodes} 个）在 ${narrowest.min}–${narrowest.max} ms 之间。`}{widest && `范围宽，就要分清是普遍偏高还是个别节点拉高：${brandOf(widest.t).display}的${widest.r.region}节点是 ${widest.min}–${widest.max} ms，均值 ${widest.avg} ms${widestSkewLow ? '，离下限近、离上限远，说明多数节点集中在低的一端，少数节点把上限拉了上去' : ''}${widest.t.abnormal ? `；资料单列的异常节点是“${widest.t.abnormal}”` : ''}。`}
+        </li>
+        {singleNodeCells.length > 0 && (
+          <li>
+            <strong>节点太少的地区，读数代表性有限。</strong>只有 1 个节点的地区，地区读数就是那一个节点的读数：{singleNodeCells.map((x) => `${brandOf(x.t).display}的${x.r.region}节点（${x.r.avgMs != null ? `${x.r.avgMs} ms` : '当次超时'}）`).join('、')}。
+          </li>
+        )}
+      </ul>
+    </div>
+  </Section>
+
+  <Section title="为什么这些延迟不能直接排名" id="no-ranking">
+    <div class="prose">
+      <p>
+        把上面的地区均值从小到大排一遍并不难，但排出来的顺序说明不了哪家品牌的延迟更低。原因有五个，每一个都能在记录里查到：
+      </p>
+      <ol>
+        <li><strong>时段不同。</strong>{panels.length} 张面板分属 {distinctSlots} 个时段，从 {panels.map((t) => t.testTime).filter(isStr).sort()[0]} 到 {panels.map((t) => t.testTime).filter(isStr).sort().pop()} 都有。不同时段的负载差别本身就可能大过线路之间的差别，按时段整理的视角见 <a href="/reviews/peak-hours/">分时段实测</a>。</li>
+        <li><strong>日期不同，而且不都精确。</strong>{exactPanels.length > 0 && `写明具体日期的有 ${exactPanels.length} 张（${exactPanels.map((t) => `${brandOf(t).display} ${t.testDate}`).join('、')}）；`}{rangePanels.length > 0 && `其余 ${rangePanels.length} 张只知道是在 ${names(rangeTexts)}的某一天。`}</li>
+        <li><strong>测试环境没有写全。</strong>{locValues.length > 0 ? `测试地点一栏写的都是“${names(locValues)}”；` : '测试地点没有填写；'}{ispN === 0 ? '没有一张注明运营商' : ispN === panels.length ? '每张都注明了运营商' : `注明运营商的只有 ${ispN} 张`}。同一个节点，从不同地区、不同运营商的网络去连，延迟本来就不一样。</li>
+        <li><strong>节点数量和统计口径不同。</strong>被测节点从 {Math.min(...nodeCounts)} 个到 {Math.max(...nodeCounts)} 个不等{scopePanels.length > 0 && `；有 ${scopePanels.length} 张注明了自己的统计口径（如剔除重复截图和辅助策略项）`}{hiddenPanels.length > 0 && `；${names(hiddenPanels.map((t) => brandOf(t).display))}的面板还注明截图里有节点没有展示出来，未计入统计`}。</li>
+        {maxPanelsPerBrand <= 1 ? (
+          <li><strong>每家只有一次。</strong>每个品牌只有一张面板，没有重复测量，无从判断这一次是平常水平，还是恰好碰上了读数偏高或偏低的时刻。</li>
+        ) : (
+          <li><strong>重复测量太少。</strong>同一品牌至多只有 {maxPanelsPerBrand} 张面板，仍不足以判断哪一次是平常水平，哪一次恰好碰上了读数偏高或偏低的时刻。</li>
+        )}
+      </ol>
+      <h3>哪些比较是可以做的</h3>
+      <p>
+        可以比较的是同一张面板的内部：哪个地区的延迟低一些，哪些节点超时，同一地区的节点读数是否接近。这对已经在用或者打算试用某个品牌的人有实际用处，可以据此决定先试哪个地区的节点。
+      </p>
+      <p>
+        要让不同品牌之间可以比较，需要在同一个时段、用同一条宽带和同一种测法，连续多天各测一次。这样的记录目前还没有，本站也因此没有给“网络稳定性”打分，说明见 <a href="/methodology/">评估标准</a>。价格和延迟读数之间能不能看出关系，另见 <a href="/research/price-performance/">价格与网络表现分析</a>；为什么一次读数代表不了长期表现，见 <a href="/articles/single-speed-test-limitations/">单次测速的局限</a>。全部类型的实测记录索引在 <a href="/reviews/">实测档案</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

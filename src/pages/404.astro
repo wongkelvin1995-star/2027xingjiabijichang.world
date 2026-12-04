@@ -1,0 +1,28 @@
+---
+import '../styles/global.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { NAV, SITE } from '../lib/site.ts';
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>页面不存在（404）｜{SITE.name}</title>
+    <meta name="robots" content="noindex, follow" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <Header current="/404/" />
+    <main id="main" class="wrap section">
+      <div class="card max-w-2xl mx-auto text-center !py-10">
+        <p class="num text-[56px] font-bold text-navy leading-none">404</p>
+        <h1 class="mt-3">这个页面不存在或已经移动</h1>
+        <p class="muted mt-3">链接可能已过期。可以用右上角的搜索查找品牌或套餐，或从下面的入口继续。</p>
+        <p class="mt-5 flex flex-wrap justify-center gap-2"><a href="/" class="btn btn-primary">返回首页</a>{NAV.slice(0, 5).map((n) => <a href={n.url} class="btn btn-ghost">{n.label}</a>)}</p>
+      </div>
+    </main>
+    <Footer />
+  </body>
+</html>

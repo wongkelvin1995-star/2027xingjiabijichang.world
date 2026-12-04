@@ -1,0 +1,239 @@
+---
+// /users/niche/ 小众品牌：本站没有销量或用户规模数据，因此不按知名度划分，
+// 而是用三个可以核对的“公开信息较少”条件逐家标注，并说明购买这类品牌前要自行评估的风险。
+// 条件只反映本站手头资料的多少，不构成对任何品牌服务好坏的判断。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, benchmarks, regularOffers, summaryOf, brandFacts, benchmarkKindLabel, foundedOf, DATA_DATE, type Brand, type Benchmark, type OfferRow } from '../../../lib/data.ts';
+import { fmtCNY } from '../../../lib/pricing.ts';
+
+const names = (xs: string[]) => xs.join('、');
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const dataYear = Number(DATA_DATE.slice(0, 4));
+
+// 每条实测记录都带上来源类型、日期与时段；资料只给出日期范围的，按范围原样写出
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明');
+// “ask”一类的原文既有“以客服答复为准”，也有“按订单及套餐条款执行”“依实际订单处理”，标签与 /knowledge/refund/ 的同类归类名称一致
+const REFUND_LABEL: Record<string, string> = { supported: '写明可申请或提供退款', ask: '需联系客服或视情况', none: '不支持，或未公布正式政策', unknown: '资料未提及' };
+// 上表的归类取自 brandFacts(b).refund（由资料文字保守归纳）
+// 品牌名后紧接中文时，以英文或数字结尾的名称留一个空格，其余直接相连
+const sp = (s: string) => (/[A-Za-z0-9]$/.test(s) ? `${s} ` : s);
+
+// 成立时间：口径见 data.ts 的 foundedOf（资料“成立时间”一项优先，其次是定位描述里写明的上线年份）
+// 第三方客户端：归类取自 brandFacts（“第三方客户端”与“订阅链接”两项文字的保守归纳），再按原文细分表述
+const thirdOf = (b: Brand) => {
+  const raw = b.devices['第三方客户端'] ?? '';
+  const cat = brandFacts(b).thirdParty;
+  if (cat === 'unknown') return '资料未注明';
+  if (cat === 'yes') return /客服/.test(raw) ? '支持，细节需向客服确认' : '支持';
+  if (/^(支持|可导入)/.test(raw)) return '可导入，但不推荐使用订阅链接';
+  return /不推荐/.test(raw) ? '不推荐导入' : '不支持';
+};
+
+const rows = brands
+  .map((b) => {
+    const s = summaryOf(b.id);
+    const f = brandFacts(b);
+    const tests = benchmarks.filter((t) => t.brandId === b.id && !t.pending);
+    const founded = foundedOf(b);
+    const refundRaw = b.support['退款'] ?? null;
+    // 三个条件：全部可以对照资料核对
+    const criteria = [
+      { label: '暂无实测记录', met: tests.length === 0 },
+      { label: '未注明成立时间', met: !founded.stated },
+      { label: '没有正式退款政策可查', met: f.refund === 'unknown' || (f.refund === 'none' && /未见|未公布/.test(refundRaw ?? '')) },
+    ];
+    return {
+      b, s, f, founded, refundRaw,
+      // “none” 一类里既有写明不支持的，也有只是未公布正式政策的，按原文分开标注
+      refundLabel: f.refund === 'none' ? (/未见|未公布/.test(refundRaw ?? '') ? '未公布正式退款政策' : '有不支持退款的表述') : REFUND_LABEL[f.refund],
+      third: thirdOf(b),
+      tests: tests.map((t) => ({ kind: benchmarkKindLabel(t), meta: `${t.sourceType}，${dateOf(t)}，${t.testTime ?? '时段未注明'}` })),
+      brandOnly: tests.length > 0 && tests.every((t) => t.sourceType === '品牌方提供'),
+      criteria,
+      met: criteria.filter((c) => c.met).map((c) => c.label),
+    };
+  })
+  .sort((x, y) => y.met.length - x.met.length || (x.s.entry?.price ?? Infinity) - (y.s.entry?.price ?? Infinity) || x.b.id.localeCompare(y.b.id));
+
+const CRITERIA_LABELS = rows[0].criteria.map((c) => c.label);
+const criteriaCount = CRITERIA_LABELS.map((label, i) => ({ label, list: rows.filter((r) => r.criteria[i].met).map((r) => r.b.display) }));
+const group = rows.filter((r) => r.met.length > 0);
+const others = rows.filter((r) => r.met.length === 0);
+const multi = rows.filter((r) => r.met.length >= 2);
+if (group.length === 0) throw new Error('/users/niche/: 没有符合任何条件的品牌，本页的分组需要重新定义');
+
+// 成立时间的总体情况（只做计数，不据此推断运营质量）
+const foundedStated = rows.filter((r) => r.founded.year != null);
+const foundedRecent = foundedStated.filter((r) => (r.founded.year as number) >= dataYear - 1);
+
+// 实测来源：有记录但全部由品牌方提供的品牌
+const brandOnlyTests = rows.filter((r) => r.brandOnly).map((r) => r.b.display);
+
+// ---------- 这些品牌的入门价：每家取常规月付金额最低的一档 ----------
+const groupEntries = group
+  .map((r) => r.s.entry)
+  .filter((o): o is OfferRow => o != null)
+  .sort((a, b) => a.price - b.price || (b.monthlyGB ?? 0) - (a.monthlyGB ?? 0));
+const groupEntryPrices = groupEntries.map((o) => o.price);
+const otherEntryPrices = others.map((r) => r.s.entry?.price).filter((v): v is number => v != null);
+// 入门档的年付价（预付风险的量级）
+const groupEntryAnnual = groupEntries
+  .map((e) => regularOffers.find((o) => o.planId === e.planId && o.cycle === 'annual')?.price)
+  .filter((v): v is number => v != null);
+
+// ---------- 套餐形态上的不同（定位差异，只陈述资料事实） ----------
+// 套餐表只有月付价的品牌，再按周期说明里有没有写到更长的周期分开表述（否则会与下文“资料列出了两年付、三年付”互相矛盾）
+const notesLongCycle = (b: Brand) => b.cycleNotes.some((n) => /季付|半年付|年付|两年付|二年付|三年付/.test(n) && !/没有|不提供|暂无/.test(n));
+const monthlyOnlyRows = group.filter((r) => r.f.cycleKinds === 1);
+const monthlyOnly = monthlyOnlyRows.filter((r) => !notesLongCycle(r.b)).map((r) => r.b.display);
+const monthlyOnlyNoted = monthlyOnlyRows.filter((r) => notesLongCycle(r.b)).map((r) => r.b.display);
+const fewTiers = group.filter((r) => r.f.tiers <= 2);
+const regionCounts = brands.map((b) => b.network.regionCount).filter((v): v is number => v != null).sort((a, b) => a - b);
+const typicalRegions = regionCounts[Math.floor(regionCounts.length / 2)];
+const wideRegions = group.filter((r) => (r.b.network.regionCount ?? 0) > typicalRegions);
+const longCycleNoted = group.filter((r) => /两年付|二年付|三年付/.test(r.b.cycleNotes.join(''))).map((r) => r.b.display);
+const formNotes = [
+  monthlyOnly.length > 0 ? `${sp(names(monthlyOnly))}的常规档位在资料中只列了月付价，有没有长周期、各是多少钱，要到结算页才看得到。` : '',
+  monthlyOnlyNoted.length > 0 ? `${sp(names(monthlyOnlyNoted))}的套餐表只列了月付价，周期说明里写了另有更长的付款周期，但没有逐档列出金额，实付以结算页为准。` : '',
+  fewTiers.length > 0 ? `${names(fewTiers.map((r) => `${r.b.display}（${r.f.tiers} 档）`))}的常规档位偏少，选择集中。` : '',
+  wideRegions.length > 0 ? `${names(wideRegions.map((r) => `${r.b.display}（${r.b.network.regionCount} 个地区）`))}的节点地区多于多数品牌的 ${typicalRegions} 个。` : '',
+].join('');
+
+// ---------- 条款现状（风险与清单用） ----------
+const groupRefundCount = (key: string) => group.filter((r) => r.f.refund === key).length;
+const groupNoThird = group.filter((r) => r.third === '不支持' || r.third === '不推荐导入').length;
+const checkoutNoted = brands.filter((b) => /结算页/.test(b.support['防骗提醒'] ?? '')).length;
+const channelNoted = brands.filter((b) => /非官方渠道/.test(b.devices['下载渠道'] ?? '')).length;
+// 评分中目前不出分的维度（来自评分结果本身）
+const missingDims = rows[0].s.score.missing;
+const missingForAll = missingDims.length > 0 && rows.every((r) => r.s.score.missing.length === missingDims.length);
+
+// 本页目录（与下方各 Section 的 id 对应）
+const toc = [
+  { id: 'definition', label: '怎样界定小众' },
+  { id: 'matrix', label: '逐家对照' },
+  { id: 'entry-prices', label: '入门价与套餐形态' },
+  { id: 'risks', label: '几类风险' },
+  { id: 'due-diligence', label: '核对清单' },
+];
+---
+<Base path="/users/niche/">
+  <p slot="lead">
+    谁算“小众机场”，本站没有销量或用户规模数据可以回答。本页换一个能核对的角度：公开信息的多少。按 {CRITERIA_LABELS.length} 个条件逐家标注后，{brands.length} 家品牌里有 {group.length} 家至少符合一项。下面对照它们的入门价与服务条款，并列出购买这类品牌前需要自己评估的几类风险。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={`#${t.id}`} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="本页怎样界定“小众”" id="definition">
+    <div class="prose">
+      <p>
+        通常所说的小众机场，指用的人少、讨论少的品牌。这两点本站都无从统计，硬排一个“知名度”名次只会是编出来的。能确定的只有一件事：手头的公开资料里，哪些信息有、哪些没有。信息少，意味着下单前要自己多做核实，这正是选小众品牌时最实际的困难。因此本页用下面 {CRITERIA_LABELS.length} 个条件来标注，符合任意一项的，就归入本页讨论的范围：
+      </p>
+      <ul>
+        {criteriaCount.map((c) => (
+          <li><strong>{c.label}</strong>：{c.list.length} 家{c.list.length > 0 && `（${names(c.list)}）`}。</li>
+        ))}
+      </ul>
+      <p>
+        符合两项及以上的有 {multi.length} 家{multi.length > 0 && `（${names(multi.map((r) => r.b.display))}）`}，一项都不符合的有 {others.length} 家。需要说明两点。其一，这些条件只反映<strong>本站资料的多少</strong>，不是对服务好坏的评价，资料齐全的品牌同样可能不适合你。其二，“成立时间短”没有被列为条件：注明了成立时间的 {foundedStated.length} 家里，有 {foundedRecent.length} 家写的是 {dataYear - 1} 年或 {dataYear} 年，新品牌在这里是多数，不足以区分谁更小众。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="逐家对照：成立时间、实测、退款与客户端" id="matrix" desc="全部品牌都列在表中，便于对照；最后一栏是该品牌符合的条件。">
+    <table class="dtable">
+      <caption>{brands.length} 家品牌的公开信息对照 · 按符合条件的数量从多到少排序，相同按入门月付从低到高 · 排序与编辑推荐顺序无关 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌</th>
+          <th scope="col">成立时间</th>
+          <th scope="col">本站实测记录</th>
+          <th scope="col">退款表述</th>
+          <th scope="col">第三方客户端</th>
+          <th scope="col">符合的条件</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr data-brand={r.b.id}>
+            <td class="lead md:break-normal" data-label="品牌"><a href={r.b.url}>{r.b.display}</a></td>
+            <td data-label="成立时间">{r.founded.stated ? r.founded.text : <span class="muted">资料未注明</span>}</td>
+            <td data-label="本站实测" class="small max-md:text-left">
+              {r.tests.length > 0
+                ? <span>{r.tests.map((t) => <span class="block">{t.kind}<span class="xs muted">（{t.meta}）</span></span>)}</span>
+                : <span class="muted">暂无</span>}
+            </td>
+            <td data-label="退款表述" class="small max-md:text-left"><span>{r.refundLabel}{r.refundRaw && <span class="xs muted block">原文：{r.refundRaw}</span>}</span></td>
+            <td data-label="第三方客户端" class="small">{r.third}</td>
+            <td data-label="符合的条件">
+              {r.met.length > 0 ? <span class="flex flex-wrap gap-1 justify-end md:justify-start">{r.met.map((m) => <span class="tag tag-gold !whitespace-normal">{m}</span>)}</span> : <span class="muted">无</span>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        读表时留意“本站实测记录”一栏括号里的来源、日期和时段。{brandOnlyTests.length > 0 && `${sp(names(brandOnlyTests))}这 ${brandOnlyTests.length} 家虽然有记录，但全部由品牌方提供，本站没有独立复核。`}所有实测都是某一天、某一时段的单次读数，有记录不代表表现有保障，没有记录也不代表表现差，只是无从参考。退款一栏只是按资料文字归类，实际能否退仍以各品牌的条款和客服答复为准，各类表述的含义见 <a href="/knowledge/refund/">退款与风险</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="小众机场的价格与套餐形态" id="entry-prices" desc={`筛选条件：至少符合一项条件的 ${group.length} 家品牌，每家取常规月付金额最低的一档。`}>
+    <OfferTable
+      rows={groupEntries}
+      cols={['brand', 'plan', 'traffic', 'price', 'perGB']}
+      caption={`至少符合一项条件的品牌的入门月付档，按月付金额从低到高排序，相同时流量多的在前 · 共 ${groupEntries.length} 条 · 数据日期 ${DATA_DATE}`}
+    />
+    <div class="prose mt-6">
+      <p>
+        从价格看不出“小众”有什么特别：这 {groupEntries.length} 家的入门月付在 {fmtCNY(minOf(groupEntryPrices))}–{fmtCNY(maxOf(groupEntryPrices))} 之间{otherEntryPrices.length > 0 && `，其余 ${otherEntryPrices.length} 家是 ${fmtCNY(minOf(otherEntryPrices))}–${fmtCNY(maxOf(otherEntryPrices))}`}。公开信息的多少和价格高低是两回事，小众机场的价格并不必然更低，也不必然更高。
+      </p>
+      <p>
+        真正不同的是套餐形态，这也是它们定位上的差异所在。{formNotes}各家完整的套餐表和规则见 <a href="/brands/">品牌资料库</a>，表中品牌名可以直接点进去。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="选小众机场品牌，要自己评估的几类风险" id="risks">
+    <div class="prose">
+      <h3>公开信息有限</h3>
+      <p>
+        资料少，最直接的后果是无法在下单前回答几个基本问题：线路在你的运营商和常用时段表现如何，流量规则有没有例外，出了问题找谁。本站的评分也帮不上这个忙：
+        {missingForAll ? `按评分方法，${names(missingDims)}这 ${missingDims.length} 项目前对所有品牌都不出分，已有的分数只覆盖价格和条款。` : '已有的分数主要覆盖价格和条款。'}
+        方法见 <a href="/methodology/">评估标准</a>。这部分空白只能靠自己试用来补。
+      </p>
+      <h3>预付的风险</h3>
+      <p>
+        信息越少，越不适合一次付很长的周期。{groupEntryAnnual.length > 0 && `这 ${groupEntries.length} 家里，入门档有年付价的 ${groupEntryAnnual.length} 家，一次要付 ${fmtCNY(minOf(groupEntryAnnual))}–${fmtCNY(maxOf(groupEntryAnnual))}，而按月买只要 ${fmtCNY(minOf(groupEntryPrices))}–${fmtCNY(maxOf(groupEntryPrices))}。`}{longCycleNoted.length > 0 && `${sp(names(longCycleNoted))}的资料还列出了两年付、三年付这样更长的周期，折扣再大，押上的也是之后两三年里无法预知的变化。`}从月付开始，损失的上限就是一个月的费用。
+      </p>
+      <h3>退款表述模糊</h3>
+      <p>
+        按资料文字归类，这 {group.length} 家里写明可申请或提供退款的 {groupRefundCount('supported')} 家，属于“{REFUND_LABEL.ask}”一类（只写联系客服、按订单处理或以答复为准）的 {groupRefundCount('ask')} 家，不支持或未公布正式政策的 {groupRefundCount('none')} 家，完全没有提到退款的 {groupRefundCount('unknown')} 家。“{REFUND_LABEL.ask}”不等于不能退，但意味着规则不在明处，付款前应当问清楚并留下文字记录。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="小众机场选购前的核对清单" id="due-diligence">
+    <div class="prose">
+      <ol>
+        <li><strong>把资料里缺的信息问出来。</strong>成立时间、退款规则、倍率与是否限速，逐项向客服确认，答复截图留存。</li>
+        <li><strong>首单只买月付。</strong>先用一个月，确认之后再考虑更长的周期，各档月付价见 <a href="/plans/monthly/">月付套餐</a>。</li>
+        <li><strong>在自己的网络和常用时段试。</strong>别人的截图和本站的单次记录都替代不了你自己的使用，原因见 <a href="/articles/single-speed-test-limitations/">单次测速的局限</a>。</li>
+        <li><strong>核对客户端和设备。</strong>这 {group.length} 家里有 {groupNoThird} 家的资料不支持或不推荐导入第三方客户端，要确认它自己的客户端覆盖你在用的系统。</li>
+        <li><strong>只在品牌自己的站点下单。</strong>{checkoutNoted} 家品牌的资料提醒价格与优惠以结算页为准；{channelNoted === brands.length ? `全部 ${brands.length} 家都` : `${channelNoted} 家`}写明网上转售的订阅链接和网盘分发的客户端均非品牌渠道。</li>
+        <li><strong>记下到期日，留一个备选。</strong>续费前重新看一遍价格和条款，手边留一个能按月买的备选。</li>
+      </ol>
+      <p>
+        反过来也要避免两种想当然：一是觉得小众就等于便宜，上面的入门价已经说明并非如此；二是觉得资料少就一定有问题，本站没有任何数据支持这样的推断。更完整的首购步骤见 <a href="/articles/first-purchase-checklist/">首次购买检查清单</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

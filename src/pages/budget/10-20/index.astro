@@ -1,0 +1,328 @@
+---
+// /budget/10-20/ 折合月费 10 元至不足 20 元的价格带：少数月付入门档 + 入门档预付后的折算值。
+// 本页的重点是“十几元月付”与“预付折合十几元”的取舍，以及用优惠码后才落入本档的报价。
+// 全部月付报价的清单在 /plans/monthly/；优惠码的完整条件在 /knowledge/discounts/。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { offers, regularOffers, byBand, discountOf, DATA_DATE, type OfferRow } from '../../../lib/data.ts';
+import { BUDGET_BANDS, CYCLES, USAGE_RATES, budgetBand, savingVsMonthly, breakEvenMonths, fmtCNY, fmtGB, fmtPerGB, fmtPct, round, type BudgetBand } from '../../../lib/pricing.ts';
+import { meta } from '../../../lib/site.ts';
+
+const BAND: BudgetBand = '10-20';
+const bandIndex = BUDGET_BANDS.findIndex((b) => b.key === BAND);
+const band = BUDGET_BANDS[bandIndex];
+if (!band) throw new Error('/budget/10-20/: 预算档定义缺失');
+const lowerBand = BUDGET_BANDS[bandIndex - 1] ?? null;
+const upperBand = BUDGET_BANDS[bandIndex + 1] ?? null;
+const bandLabel = (key: BudgetBand | null) => BUDGET_BANDS.find((b) => b.key === key)?.label ?? '—';
+/** 预算档的简称（取该档页面在注册表里的面包屑名称），用在表格单元格里 */
+const bandShort = (key: BudgetBand | null) => {
+  const b = BUDGET_BANDS.find((x) => x.key === key);
+  return b ? meta(b.url).crumb : '—';
+};
+
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const nums = (xs: (number | null)[]) => xs.filter((v): v is number => v != null);
+const names = (xs: string[]) => xs.join('、');
+/** 把名称接进中文句子：以字母或数字开头的名称前补一个空格，以汉字开头的不补 */
+const spBefore = (s: string) => (/^[A-Za-z0-9]/.test(s) ? ` ${s}` : s);
+const cnyRange = (xs: number[], d?: number) => (xs.length === 0 ? '—' : minOf(xs) === maxOf(xs) ? fmtCNY(minOf(xs), d) : `${fmtCNY(minOf(xs), d)}–${fmtCNY(maxOf(xs), d)}`);
+const gbRange = (xs: number[]) => {
+  if (xs.length === 0) return '—';
+  const lo = minOf(xs);
+  const hi = maxOf(xs);
+  if (lo === hi) return fmtGB(lo);
+  return hi < 1000 ? `${lo}–${hi} GB` : `${fmtGB(lo)}–${fmtGB(hi)}`;
+};
+/** 出现次数最多的值（并列时取较小值） */
+const modeOf = (xs: number[]) => {
+  const m = new Map<number, number>();
+  for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1);
+  const [value, count] = [...m.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  return { value, count };
+};
+const byName = (a: OfferRow, b: OfferRow) => a.brandName.localeCompare(b.brandName, 'zh-Hans-CN');
+/** 每 GB 成本从低到高；相同时按实付金额，再相同按品牌名称（与编辑推荐顺序无关） */
+const byPerGB = (a: OfferRow, b: OfferRow) => (a.perGB ?? Infinity) - (b.perGB ?? Infinity) || a.price - b.price || byName(a, b);
+const planLabel = (o: OfferRow) => `${o.brandName}「${o.planName}」`;
+const foldText = (rate: number) => `${round(rate * 10, 1)} 折`;
+
+// ---------- 本档报价，按付款现实拆成两组 ----------
+const list = byBand(BAND);
+if (list.length === 0) throw new Error('/budget/10-20/: 该预算档没有报价数据');
+const monthly = list.filter((o) => o.cycle === 'monthly').sort(byPerGB);
+const prepaid = list.filter((o) => o.cycle !== 'monthly').sort(byPerGB);
+const brandCount = new Set(list.map((o) => o.brandId)).size;
+const monthlyBrands = new Set(monthly.map((o) => o.brandId)).size;
+const planIds = [...new Set(list.map((o) => o.planId))];
+const gbs = nums(list.map((o) => o.monthlyGB));
+const monthlyGBs = nums(monthly.map((o) => o.monthlyGB));
+const monthlyPrices = monthly.map((o) => o.price);
+const prepaidPrices = prepaid.map((o) => o.price);
+const cycleCounts = CYCLES.map((c) => ({ label: c.label, n: prepaid.filter((o) => o.cycle === c.key).length })).filter((c) => c.n > 0);
+// 导语的后半句：按月付与预付各有多少（任何一组为空时换一种说法）
+const leadSplit =
+  monthly.length > 0 && prepaid.length > 0
+    ? `其中可以直接月付的只有 ${monthly.length} 条（月付 ${cnyRange(monthlyPrices)}），其余 ${prepaid.length} 条是预付之后的折算值，下单时要一次付 ${cnyRange(prepaidPrices)}。`
+    : monthly.length > 0
+      ? `${monthly.length} 条全部可以直接月付，月付 ${cnyRange(monthlyPrices)}。`
+      : `其中没有可以直接月付的报价，${prepaid.length} 条全部是预付之后的折算值，下单时要一次付 ${cnyRange(prepaidPrices)}。`;
+const smallInBand = list.filter((o) => o.type === 'annual-small');
+// 每个套餐只算一次的流量额度分布
+const planGBs = nums(planIds.map((id) => list.find((o) => o.planId === id)?.monthlyGB ?? null));
+if (planGBs.length === 0) throw new Error('/budget/10-20/: 本档报价缺少流量数据');
+const gbMode = modeOf(planGBs);
+
+// 全部常规月付：验证“本档月付就是全站金额最低的几条月付”
+const allMonthly = regularOffers.filter((o) => o.cycle === 'monthly' && o.type === 'cycle').sort((a, b) => a.price - b.price || byName(a, b));
+const monthlyAreCheapest = monthly.length > 0 && allMonthly.slice(0, monthly.length).every((o) => o.band === BAND);
+// 各品牌月付金额最低的一档（allMonthly 已按金额升序）：月付预算放宽到多少，每家品牌都有月付入口
+const entryByBrand = [...new Set(allMonthly.map((o) => o.brandId))]
+  .map((id) => allMonthly.find((o) => o.brandId === id) ?? null)
+  .filter((o): o is OfferRow => o != null);
+const entryMax = entryByBrand.length > 0 ? maxOf(entryByBrand.map((o) => o.price)) : null;
+const bestMonthly = monthly[0] ?? null;
+const worstMonthly = monthly[monthly.length - 1] ?? null;
+// 一次性流量包没有购买周期（band 为 null），不属于任何一档；这里只取数量用于说明
+const packCount = offers.filter((o) => o.type === 'non-expiring').length;
+// 标注限时开放、因此不计入的月付档
+const limitedMonthly =offers.filter((o) => o.limited && o.band === BAND && o.cycle === 'monthly' && o.type !== 'dedicated');
+// 档内的周期套餐是否都是各品牌月付金额最低的一档（成立才在正文里称为“入门档”）
+const entryPlanIds = new Set([...new Set(allMonthly.map((o) => o.brandId))].map((id) => allMonthly.find((o) => o.brandId === id)?.planId));
+const prepaidCycleOffers = prepaid.filter((o) => o.type === 'cycle');
+const prepaidAllEntry = prepaidCycleOffers.length > 0 && prepaidCycleOffers.every((o) => entryPlanIds.has(o.planId));
+
+// ---------- 每个套餐进入本档的最低门槛（落入本档的最短周期） ----------
+const planRows = planIds
+  .map((id) => {
+    const inBand = list.filter((o) => o.planId === id).sort((a, b) => (a.months ?? 0) - (b.months ?? 0));
+    const all = regularOffers.filter((o) => o.planId === id);
+    const m = all.find((o) => o.cycle === 'monthly') ?? null;
+    const annual = all.find((o) => o.cycle === 'annual') ?? null;
+    return { gate: inBand[0], rest: inBand.slice(1), m, annual, monthlyInBand: m != null && m.band === BAND };
+  })
+  .sort((a, b) => a.gate.price - b.gate.price || (a.gate.perMonth ?? 0) - (b.gate.perMonth ?? 0) || byName(a.gate, b.gate));
+const gateGroups = CYCLES.map((c) => {
+  const rs = planRows.filter((r) => r.gate.cycle === c.key);
+  return { key: c.key, label: c.label, n: rs.length, prices: rs.map((r) => r.gate.price) };
+}).filter((g) => g.n > 0);
+const gateText = gateGroups
+  .map((g) => (g.key === 'monthly' ? `${g.n} 个套餐月付就在档内（${cnyRange(g.prices)}）` : `${g.n} 个套餐要${g.label}才进入本档（一次实付 ${cnyRange(g.prices)}）`))
+  .join('，');
+
+// ---------- 月付 12 次 vs 年付一次（只取年付价落在本档的套餐） ----------
+const pairs = planRows
+  .filter((r) => r.m != null && r.annual != null && r.annual.band === BAND && r.annual.months != null)
+  .map((r) => {
+    const m = r.m as OfferRow;
+    const a = r.annual as OfferRow;
+    const months = a.months as number;
+    const even = breakEvenMonths(m.price, a.price);
+    return { m, a, months, total: m.price * months, monthlyInBand: r.monthlyInBand, even, ...savingVsMonthly(m.price, a.price, months) };
+  });
+// 示例一：月付本身就在本档、月付金额最低的套餐；示例二：月付在更高一档、年付少付比例最大的套餐
+const exIn = pairs.filter((p) => p.monthlyInBand).sort((x, y) => x.m.price - y.m.price || byName(x.m, y.m))[0] ?? null;
+const exOut = pairs.filter((p) => !p.monthlyInBand).sort((x, y) => y.ratio - x.ratio || byName(x.m, y.m))[0] ?? null;
+const exInShort = exIn?.even != null && exIn.even > 1 ? exIn.even - 1 : null;
+const exInShortDiff = exIn != null && exInShort != null ? round(exIn.a.price - exIn.m.price * exInShort, 2) : null;
+
+// ---------- 标价不在本档、用码后折合月费落入本档的报价 ----------
+const codeRows = regularOffers
+  .filter((o) => o.discountedPrice != null && o.months != null && o.band !== BAND && budgetBand(o.discountedPrice / o.months) === BAND)
+  .map((o) => {
+    const d = discountOf(o.brandId);
+    const after = o.discountedPrice as number;
+    const limits = d?.limits ?? null;
+    const terms = `${d?.rate != null ? foldText(d.rate) : '折扣幅度见资料'}；${limits ?? '资料未注明使用限制'}`;
+    return { o, after, afterPerMonth: after / (o.months as number), limits, terms };
+  })
+  .sort((a, b) => a.afterPerMonth - b.afterPerMonth || a.after - b.after || byName(a.o, b.o));
+const codeBrands = new Set(codeRows.map((r) => r.o.brandId)).size;
+const codeLimited = codeRows.filter((r) => r.limits != null);
+const codeMonthly = codeRows.filter((r) => r.o.cycle === 'monthly');
+// 本档内可用码的报价，用码后是否仍在本档
+const inBandWithCode = list.filter((o) => o.discountedPrice != null && o.months != null);
+const inBandLeaving = inBandWithCode.filter((o) => budgetBand((o.discountedPrice as number) / (o.months as number)) !== BAND);
+
+// ---------- 流量折算成使用时长（每小时流量取自 USAGE_RATES） ----------
+const DAYS = 30;
+const v1080 = USAGE_RATES.find((r) => r.key === 'v1080') ?? null;
+const modeHours = v1080 ? Math.floor(gbMode.value / v1080.gbPerHour) : null;
+const modePerDay = v1080 ? round(gbMode.value / v1080.gbPerHour / DAYS, 1) : null;
+// 与更低一档相比多出来的东西：更大的流量（本档上限高于低一档上限时）、月付选择（低一档没有月付而本档有时）
+const lowerList = lowerBand ? byBand(lowerBand.key) : [];
+const lowerGBs = nums(lowerList.map((o) => o.monthlyGB));
+const lowerHasMonthly = lowerList.some((o) => o.cycle === 'monthly');
+const lowerGain = [
+  lowerGBs.length > 0 && gbs.length > 0 && maxOf(gbs) > maxOf(lowerGBs) ? `超过 ${fmtGB(maxOf(lowerGBs))} 的流量` : '',
+  monthly.length > 0 && !lowerHasMonthly ? '可以按月付的选择' : '',
+]
+  .filter((s) => s !== '')
+  .join('和');
+
+// ---------- 页内导航（本页在手机上较长） ----------
+const TOC = [
+  { id: 'monthly', label: '可直接月付' },
+  { id: 'prepaid', label: '需预付长周期' },
+  { id: 'monthly-vs-prepaid', label: '月付还是预付' },
+  { id: 'with-code', label: '用码后落入本档' },
+  { id: 'what-you-get', label: '买到什么、适合谁' },
+];
+---
+<Base path="/budget/10-20/">
+  <p slot="lead">
+    折合月费在 {band.min} 元到不足 {band.max} 元之间的常规报价共 {list.length} 条，来自 {brandCount} 家品牌的 {planIds.length} 个套餐。{leadSplit}
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="chips">
+      {TOC.map((t) => <li><a href={`${band.url}#${t.id}`} class="chip inline-flex min-h-[44px] items-center no-underline hover:no-underline">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="可直接月付的套餐" id="monthly" desc="每月付一次、随时可以停的报价。">
+    <OfferTable
+      rows={monthly}
+      cols={['brand', 'plan', 'cycle', 'price', 'perMonth', 'traffic', 'perGB']}
+      caption={`按每 GB 成本从低到高排序，相同时按实付金额、品牌名称 · 共 ${monthly.length} 条，全部列出 · 数据日期 ${DATA_DATE}`}
+      empty={`当前数据中没有月付价在 ${band.min} 元到不足 ${band.max} 元之间的常规套餐。`}
+    />
+    <div class="prose mt-6">
+      {monthly.length > 0 && bestMonthly && worstMonthly && (
+        <p>
+          {monthlyAreCheapest ? `这 ${monthly.length} 条也是全部 ${allMonthly.length} 条常规月付报价里金额最低的 ${monthly.length} 条。` : `月付价低于 ${band.max} 元的常规套餐目前有这 ${monthly.length} 条。`}它们的月付金额相差不超过 {fmtCNY(maxOf(monthlyPrices) - minOf(monthlyPrices), 2)}，每月流量却从 {fmtGB(minOf(monthlyGBs))} 到 {fmtGB(maxOf(monthlyGBs))} 不等，每 GB 成本因此拉开：{planLabel(bestMonthly)}是 {fmtPerGB(bestMonthly.perGB)}，{planLabel(worstMonthly)}是 {fmtPerGB(worstMonthly.perGB)}。{limitedMonthly.length > 0 && `资料中另有标注限时开放的${spBefore(names(limitedMonthly.map((o) => `${planLabel(o)}（月付 ${fmtCNY(o.price)}）`)))}，能否买到取决于活动时间，没有计入本页。`}不分预算档的全部月付报价，见 <a href="/plans/monthly/">月付套餐研究</a>。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="需预付长周期的套餐" id="prepaid" desc="折合月费落在本档，但下单时要一次付清整期费用。">
+    <OfferTable
+      rows={prepaid}
+      cols={['brand', 'plan', 'cycle', 'price', 'perMonth', 'traffic', 'perGB']}
+      caption={`按每 GB 成本从低到高排序，相同时按实付金额、品牌名称 · 共 ${prepaid.length} 条，全部列出 · 数据日期 ${DATA_DATE}`}
+    />
+    {prepaid.length > 0 && (
+      <div class="prose mt-6">
+        <p>
+          {prepaid.length} 条预付报价按周期分：{cycleCounts.map((c) => `${c.label} ${c.n} 条`).join('、')}，一次实付 {cnyRange(prepaidPrices)}。{smallInBand.length > 0 && `其中${spBefore(names(smallInBand.map((o) => `${planLabel(o)}（${o.cycleLabel} ${fmtCNY(o.price)}，折合 ${fmtCNY(o.perMonth, 2)}/月）`)))}属于只能按年购买的小流量套餐，折合月费没有低于 ${band.min} 元，所以归在本档。`}{prepaidCycleOffers.length > 0 && `${smallInBand.length > 0 ? '其余 ' : ''}${prepaidCycleOffers.length} 条${prepaidAllEntry ? '都是各品牌月付金额最低那一档的长周期价格' : '是常规周期套餐的长周期价格'}：流量和月付时一样，变的只是付款方式和折合单价。`}
+        </p>
+      </div>
+    )}
+  </Section>
+
+  <Section title="十几元月付，还是预付后折合十几元" id="monthly-vs-prepaid">
+    <div class="prose">
+      <p>
+        同样写着“每月十几元”，两种付法不是一回事。月付十几元是每个月付一次，线路不合适或需求变了，损失以一个月为限；预付折合十几元是先付出一整笔钱（本档是 {cnyRange(prepaidPrices)}），换一个更低的月均数。下表把本档 {planRows.length} 个套餐各自“进入本档的最低门槛”列出来，也就是折合月费落入本档的最短购买周期。
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>各套餐进入本档的门槛：折合月费落入本档的最短周期及其一次实付金额 · 按门槛的一次实付金额从低到高排序 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌与套餐</th>
+          <th scope="col" class="n">每月流量</th>
+          <th scope="col" class="n">月付价</th>
+          <th scope="col" class="n">进入本档的门槛</th>
+          <th scope="col" class="n">折合月费</th>
+          <th scope="col">档内其他周期</th>
+        </tr>
+      </thead>
+      <tbody>
+        {planRows.map((r) => (
+          <tr data-brand={r.gate.brandId}>
+            <td class="lead" data-label="品牌与套餐"><a href={r.gate.brandUrl}>{r.gate.brandName}</a>「{r.gate.planName}」</td>
+            <td class="n" data-label="每月流量">{fmtGB(r.gate.monthlyGB)}</td>
+            <td class="n" data-label="月付价">
+              {r.m ? (
+                <span>{fmtCNY(r.m.price)}{!r.monthlyInBand && <span class="xs muted block whitespace-nowrap">（{bandShort(r.m.band)}档）</span>}</span>
+              ) : (
+                <span class="muted">无月付</span>
+              )}
+            </td>
+            <td class="n" data-label="进入本档的门槛"><span>{r.gate.cycleLabel} <span class="price">{fmtCNY(r.gate.price)}</span></span></td>
+            <td class="n whitespace-nowrap" data-label="折合月费">{fmtCNY(r.gate.perMonth, 2)}/月</td>
+            <td class="small" data-label="档内其他周期">{r.rest.length > 0 ? r.rest.map((o) => `${o.cycleLabel} ${fmtCNY(o.price)}`).join('、') : '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {gateText}。门槛金额越高，先付出去的钱和被锁定的时间就越多；只有月付就在档内的套餐，才是字面意义上的“每月十几元”。
+      </p>
+      {(exIn || exOut) && <h3>算一笔：连续月付一年和年付一次</h3>}
+      {exIn && (
+        <p>
+          {planLabel(exIn.m)}月付 {fmtCNY(exIn.m.price)}，连续 {exIn.months} 次合计 {fmtCNY(exIn.total)}；年付一次 {fmtCNY(exIn.a.price)}，折合 {fmtCNY(exIn.a.perMonth, 2)}/月，少付 {fmtCNY(exIn.saved)}（{fmtPct(exIn.ratio)}）。{exIn.even != null && `年付价相当于 ${round(exIn.a.price / exIn.m.price, 1)} 个月的月付，用到第 ${exIn.even} 个月才开始比月付省。`}{exInShort != null && exInShortDiff != null && exInShortDiff > 0 && `如果用了 ${exInShort} 个月就停，月付一共花 ${fmtCNY(exIn.m.price * exInShort)}，年付反而多付 ${fmtCNY(exInShortDiff)}。`}
+        </p>
+      )}
+      {exOut && (
+        <p>
+          {exIn ? '另一类套餐的月付价不在本档。' : '有些套餐的月付价不在本档。'}{planLabel(exOut.m)}月付 {fmtCNY(exOut.m.price)}，属于“{bandLabel(exOut.m.band)}”；年付 {fmtCNY(exOut.a.price)} 折合 {fmtCNY(exOut.a.perMonth, 2)}/月才落进来，比连续月付少付 {fmtCNY(exOut.saved)}（{fmtPct(exOut.ratio)}）{exOut.even != null && `，第 ${exOut.even} 个月回本`}。折扣越大，越要先确认自己会用满大半年，否则省下的比例只停留在纸面上。
+        </p>
+      )}
+      <p>
+        回本月数的推导和几种典型情形，见 <a href="/articles/annual-plan-break-even/">年付回本点怎么算</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="用优惠码后才落入本档的报价" id="with-code" desc="标价的折合月费不在本档，按资料写明的折扣幅度计算后落入本档。用码后金额以结算页为准。">
+    {codeRows.length === 0 ? (
+      <p class="result-empty">按当前资料写明的折扣幅度与适用范围计算，没有标价不在本档、用码后落入本档的报价。</p>
+    ) : (
+      <table class="dtable">
+        <caption>用码后折合月费落入本档的报价 · 按用码后折合月费从低到高排序 · 共 {codeRows.length} 条 · 用码后金额按资料折扣幅度计算，以结算页为准 · 数据日期 {DATA_DATE}</caption>
+        <thead>
+          <tr>
+            <th scope="col">品牌与套餐</th>
+            <th scope="col">购买周期</th>
+            <th scope="col" class="n">每月流量</th>
+            <th scope="col" class="n">标价实付</th>
+            <th scope="col" class="n">用码后实付</th>
+            <th scope="col" class="n">用码后折合月费</th>
+            <th scope="col">折扣与限制</th>
+          </tr>
+        </thead>
+        <tbody>
+          {codeRows.map((r) => (
+            <tr data-brand={r.o.brandId} data-cycle={r.o.cycle}>
+              <td class="lead" data-label="品牌与套餐"><a href={r.o.brandUrl}>{r.o.brandName}</a>「{r.o.planName}」</td>
+              <td data-label="购买周期">{r.o.cycleLabel}</td>
+              <td class="n" data-label="每月流量">{fmtGB(r.o.monthlyGB)}</td>
+              <td class="n" data-label="标价实付">{fmtCNY(r.o.price)}</td>
+              <td class="n" data-label="用码后实付"><span class="price">{fmtCNY(r.after, 2)}</span></td>
+              <td class="n" data-label="用码后折合月费">{fmtCNY(r.afterPerMonth, 2)}/月</td>
+              <td class="small" data-label="折扣与限制">{r.terms}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+    <div class="prose mt-6">
+      {codeRows.length > 0 && (
+        <p>
+          这样的报价有 {codeRows.length} 条，来自 {codeBrands} 家品牌。读这张表有三点提醒。其一，用码后金额是本站按资料写明的折扣幅度算出来的，实际以结算页显示为准。其二，{codeLimited.length} 条对应的优惠码带有使用限制（见“折扣与限制”一栏），折扣多半只在某一次付款时成立{codeMonthly.length > 0 && `；表中有 ${codeMonthly.length} 条是月付，如果优惠码只能用一次，便宜的就只是那一个月，续费回到标价`}。所以做全年预算要按标价算，不要按折后价算。其三，资料没有写清适用范围或折扣幅度的品牌，本站不推算，表里没有不代表不能用码。
+        </p>
+      )}
+      <p>
+        {inBandWithCode.length > 0 && `反过来，本档 ${list.length} 条报价里有 ${inBandWithCode.length} 条资料写明可以用码，用码后的折合月费${inBandLeaving.length === 0 ? '仍然都在本档' : `有 ${inBandLeaving.length} 条降到了更低一档`}。`}各品牌优惠码的适用套餐、排除项和新用户限制，见 <a href="/knowledge/discounts/">优惠与折扣</a>；用码之后是不是总价更低的买法，可以读 <a href="/articles/promo-code-not-always-lowest-price/">优惠码不一定是最低价</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="这一档的钱买到什么，适合谁" id="what-you-get">
+    <div class="prose">
+      <p>
+        本档流量在每月 {gbRange(gbs)} 之间{gbMode.count > 1 && `，${planIds.length} 个套餐里有 ${gbMode.count} 个给的是 ${fmtGB(gbMode.value)}`}。{v1080 && modeHours != null && modePerDay != null && `按每小时参考值换算，${fmtGB(gbMode.value)} 约等于 ${modeHours} 小时 ${v1080.label}，平均每天 ${modePerDay} 小时左右。`}以网页、社交和 AI 工具为主，再加上不算多的视频，这个额度通常够用；每天都要看几小时高清视频，就该看更高一档了。日常用量怎样估算、这类套餐用满一年要花多少，<a href="/users/everyday/">日常用户指南</a> 有按场景的测算。
+      </p>
+      <p>
+        {lowerBand && lowerGain !== '' && <>和“<a href={lowerBand.url}>{lowerBand.label}</a>”相比，本档多出来的是{lowerGain}。</>}{upperBand && <>和“<a href={upperBand.url}>{upperBand.label}</a>”相比，本档少的是更大的流量档位和更多品牌的月付入口：这里只有 {brandCount} 家品牌有报价，{monthlyBrands > 0 ? `能月付的只有 ${monthlyBrands} 家` : '没有一家能月付'}。</>}{entryMax != null && `${monthlyBrands > 0 ? `看中的品牌如果不在能月付的这 ${monthlyBrands} 家里，可以先看它在本档有没有预付报价；也可以` : '想按月付的话，需要'}把月付预算放宽到 ${fmtCNY(entryMax)}，${entryByBrand.length} 家品牌各自月付金额最低的一档都在这个价位以内。`}{packCount > 0 && <>另有 {packCount} 个不限时流量包是一次性购买，没有月费可以折算，不属于任何一档，清单在 <a href="/plans/non-expiring/">不限时流量套餐</a>。</>}想按自己的预算数字重新筛选，可以用 <a href="/budget/#budget-finder">预算规划页的匹配工具</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

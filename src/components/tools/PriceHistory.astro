@@ -1,0 +1,28 @@
+---
+// 历史价格查询（归属页面 /price-archive/）：按品牌查看已保存的价格快照。数据由本组件自行嵌入，不依赖 <ClientData />。
+import { priceHistory, brands } from '../../lib/data.ts';
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '历史价格查询' } = Astro.props;
+const snapshots = [...priceHistory.snapshots].sort((a, b) => a.date.localeCompare(b.date));
+const count = snapshots.length;
+const json = JSON.stringify({ snapshots, brands: brands.map((b) => ({ id: b.id, name: b.display, url: b.url })) }).replace(/</g, '\\u003c');
+---
+<div class="card" data-tool="price-history">
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">选择一个品牌，查看它在每个快照日期的入门月付价与年付最低实付。档案目前共有 {count} 个快照；只有同一品牌存在两个及以上快照时，才会计算相邻快照之间的差额。</p>}
+  <label class="field max-w-sm">
+    <span class="label">品牌</span>
+    <select class="input" name="brand">
+      <option value="">请选择品牌</option>
+      {brands.map((b) => <option value={b.id}>{b.display}</option>)}
+    </select>
+  </label>
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">选择品牌后，这里会列出该品牌已保存的全部价格快照。</p>
+  </div>
+  <script type="application/json" id="va-price-history" set:html={json} />
+</div>
+<script>
+  import { init } from '../../tools/price-history.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="price-history"]').forEach(init);
+</script>

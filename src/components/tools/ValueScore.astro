@@ -1,0 +1,74 @@
+---
+// 性价比评分计算（归属页面 /methodology/）：查看各品牌分项得分的原始输入与公式，或自行输入数值试算价格与单位成本两项。
+// 得分由服务端 scoreOf() 计算后嵌入（id="va-scores"），浏览器端只做展示与线性锚点试算。
+import { brands, scoreOf, DATA_DATE } from '../../lib/data.ts';
+import { WEIGHTS, ANCHORS } from '../../lib/score.ts';
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '性价比评分计算' } = Astro.props;
+const rows = brands.map((b) => {
+  const s = scoreOf(b.id);
+  return { id: b.id, name: b.display, url: b.url, dims: s.dims, inputs: s.inputs, ratedTotal: s.ratedTotal, ratedMax: s.ratedMax, missing: s.missing };
+});
+const json = JSON.stringify({ date: DATA_DATE, brands: rows }).replace(/</g, '\\u003c');
+const max = (key: string) => WEIGHTS.find((w) => w.key === key)?.max ?? 0;
+const fullMax = WEIGHTS.reduce((n, w) => n + w.max, 0);
+---
+<div class="card" data-tool="value-score" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">评分把“价格”和“单位流量成本”用固定锚点线性折算成分数，再加上按资料条目累加的“灵活性”和“售后与使用体验”。这里可以查看任一品牌每项得分用到的原始数值，也可以输入自己的数字看这两项会得多少分。</p>}
+  <p class="callout callout-warn small">网络稳定性（{max('stability')} 分）与实际测速（{max('speed')} 分）两项暂不出分，因此没有 {fullMax} 分制总分；目前只展示已评维度的得分。</p>
+
+  <div class="field mt-4">
+    <span class="label">模式</span>
+    <div class="chips" role="group" aria-label="评分计算模式">
+      <button type="button" class="chip min-h-[44px]" data-mode="brand" aria-pressed="true">查看品牌得分</button>
+      <button type="button" class="chip min-h-[44px]" data-mode="custom" aria-pressed="false">自定义试算</button>
+    </div>
+  </div>
+
+  <label class="field max-w-sm mt-4">
+    <span class="label">品牌</span>
+    <select class="input" name="brand">
+      <option value="">请选择品牌</option>
+      {brands.map((b) => <option value={b.id}>{b.display}</option>)}
+    </select>
+  </label>
+
+  <div class="mt-4" data-panel="custom" hidden>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <label class="field">
+        <span class="label">最低常规月付（元）</span>
+        <input class="input num" type="number" name="entryMonthly" min="0" step="any" inputmode="decimal" placeholder={`例如 ${ANCHORS.entryMonthly.best}`} autocomplete="off" />
+        <span class="xs muted">不高于 ¥{ANCHORS.entryMonthly.best} 得满 {ANCHORS.entryMonthly.max} 分，不低于 ¥{ANCHORS.entryMonthly.worst} 得 0 分。</span>
+      </label>
+      <label class="field">
+        <span class="label">维持一年的最低实付（元）</span>
+        <input class="input num" type="number" name="minYearly" min="0" step="any" inputmode="decimal" placeholder={`例如 ${ANCHORS.minYearly.best}`} autocomplete="off" />
+        <span class="xs muted">不高于 ¥{ANCHORS.minYearly.best} 得满 {ANCHORS.minYearly.max} 分，不低于 ¥{ANCHORS.minYearly.worst} 得 0 分。</span>
+      </label>
+      <label class="field">
+        <span class="label">主流档每GB成本（元/GB）</span>
+        <input class="input num" type="number" name="mainstreamPerGB" min="0" step="any" inputmode="decimal" placeholder={`例如 ${ANCHORS.mainstreamPerGB.best}`} autocomplete="off" />
+        <span class="xs muted">不高于 ¥{ANCHORS.mainstreamPerGB.best} 得满 {ANCHORS.mainstreamPerGB.max} 分，不低于 ¥{ANCHORS.mainstreamPerGB.worst} 得 0 分。</span>
+      </label>
+      <label class="field">
+        <span class="label">最低每GB成本（元/GB）</span>
+        <input class="input num" type="number" name="bestPerGB" min="0" step="any" inputmode="decimal" placeholder={`例如 ${ANCHORS.bestPerGB.best}`} autocomplete="off" />
+        <span class="xs muted">不高于 ¥{ANCHORS.bestPerGB.best} 得满 {ANCHORS.bestPerGB.max} 分，不低于 ¥{ANCHORS.bestPerGB.worst} 得 0 分。</span>
+      </label>
+    </div>
+    <div class="mt-4 flex flex-wrap gap-3">
+      <button type="button" class="btn btn-primary" data-run>计算两项得分</button>
+      <button type="button" class="btn btn-ghost" data-fill>填入所选品牌的数值</button>
+    </div>
+  </div>
+
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">选择品牌后，这里会显示各维度得分、用到的原始数值和每一项的计算方式。</p>
+  </div>
+  <script type="application/json" id="va-scores" set:html={json} />
+</div>
+<script>
+  import { init } from '../../tools/value-score.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="value-score"]').forEach(init);
+</script>

@@ -1,0 +1,89 @@
+---
+// 单条实测记录的标准呈现：来源类型、日期、工具、数值表与原始说明。<BenchmarkCard t={benchmark} showBrand />
+import type { Benchmark } from '../lib/data.ts';
+import { getBrand, benchmarkKindLabel } from '../lib/data.ts';
+interface Props { t: Benchmark; showBrand?: boolean; heading?: 3 | 4 }
+const { t, showBrand = false, heading = 3 } = Astro.props;
+const H = `h${heading}` as 'h3' | 'h4';
+const brand = getBrand(t.brandId);
+const dateText = t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明';
+const srcTag = t.sourceType === '品牌方提供' ? 'tag-gold' : 'tag-emerald';
+// 已结构化展示的行不再重复出现在“原始记录”里
+const shown = /^(节点|数据来源|网络时段|协议|测试工具|测试线路|测试网络|测试节点|推荐主力时段|适合人群|使用建议|说明|统计口径|各地区延迟|下载 |.+（\d+\s*个|[^：:]{1,8}[：:]\s*下载)/;
+const rest = t.lines.filter((l) => !shown.test(l));
+---
+<article class="card" id={t.testId} data-brand={t.brandId} data-kind={t.kind} data-date={t.testDate ?? ''}>
+  <header class="flex flex-wrap items-center gap-2 mb-3">
+    <H class="!text-[18px] mr-1">{showBrand && <a href={brand.url} class="text-navy">{brand.display}</a>}{showBrand && ' · '}{benchmarkKindLabel(t)}</H>
+    <span class:list={['tag', srcTag]}>{t.sourceType}</span>
+    <span class="tag num">{dateText}{t.testTime ? ` ${t.testTime}` : ''}</span>
+    {t.period && <span class="tag">{t.period}</span>}
+  </header>
+
+  {t.pending ? (
+    <p class="result-empty">该时段的实测原图尚未提供，暂无数据。本站不会用估计值填充。</p>
+  ) : (
+    <>
+      {t.summary && (
+        <dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+          <div class="stat flex-col-reverse"><dt class="stat-label">测试节点</dt><dd class="stat-value">{t.summary.nodes ?? '—'}</dd></div>
+          <div class="stat flex-col-reverse"><dt class="stat-label">当次响应率{t.summary.timeouts ? `（超时 ${t.summary.timeouts}）` : ''}</dt><dd class="stat-value">{t.summary.responseRate != null ? `${t.summary.responseRate}%` : '—'}</dd></div>
+          <div class="stat flex-col-reverse"><dt class="stat-label">平均延迟（不含超时）</dt><dd class="stat-value">{t.summary.avgMs ?? '—'}<span class="text-[14px] font-normal"> ms</span></dd></div>
+          <div class="stat flex-col-reverse"><dt class="stat-label">最低–最高</dt><dd class="stat-value">{t.summary.minMs}–{t.summary.maxMs}<span class="text-[14px] font-normal"> ms</span></dd></div>
+        </dl>
+      )}
+      {t.regions.length > 0 && (
+        <table class="dtable mb-3">
+          <caption>各地区节点延迟（按原始资料顺序）</caption>
+          <thead><tr><th scope="col">地区</th><th scope="col" class="n">节点</th><th scope="col" class="n">响应</th><th scope="col" class="n">平均延迟</th><th scope="col" class="n">范围</th></tr></thead>
+          <tbody>
+            {t.regions.map((r) => (
+              <tr>
+                <td class="lead" data-label="地区">{r.region}</td>
+                <td class="n" data-label="节点">{r.nodes}</td>
+                <td class="n" data-label="响应">{r.responded}</td>
+                <td class="n" data-label="平均延迟">{r.avgMs != null ? `${r.avgMs} ms` : '超时'}</td>
+                <td class="n" data-label="范围">{r.minMs != null && r.maxMs != null && r.minMs !== r.maxMs ? `${r.minMs}–${r.maxMs} ms` : r.avgMs != null ? `${r.avgMs} ms` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {t.speed && (
+        <dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+          <div class="stat flex-col-reverse"><dt class="stat-label">下载</dt><dd class="stat-value">{t.speed.downloadMbps}<span class="text-[14px] font-normal"> Mbps</span></dd></div>
+          <div class="stat flex-col-reverse"><dt class="stat-label">上传</dt><dd class="stat-value">{t.speed.uploadMbps}<span class="text-[14px] font-normal"> Mbps</span></dd></div>
+          <div class="stat flex-col-reverse"><dt class="stat-label">延迟</dt><dd class="stat-value">{t.speed.latencyMs}<span class="text-[14px] font-normal"> ms</span></dd></div>
+          <div class="stat flex-col-reverse"><dt class="stat-label">抖动</dt><dd class="stat-value">{t.speed.jitterMs ?? '—'}<span class="text-[14px] font-normal"> ms</span></dd></div>
+        </dl>
+      )}
+      {t.regionSpeeds.length > 0 && t.kind === 'speedtest' && (
+        <table class="dtable mb-3">
+          <thead><tr><th scope="col">节点地区</th><th scope="col" class="n">下载</th><th scope="col" class="n">上传</th><th scope="col" class="n">延迟</th><th scope="col" class="n">抖动</th></tr></thead>
+          <tbody>{t.regionSpeeds.map((r) => (<tr><td class="lead" data-label="节点地区">{r.region}</td><td class="n" data-label="下载">{r.downloadMbps} Mbps</td><td class="n" data-label="上传">{r.uploadMbps} Mbps</td><td class="n" data-label="延迟">{r.latencyMs} ms</td><td class="n" data-label="抖动">{r.jitterMs != null ? `${r.jitterMs} ms` : '—'}</td></tr>))}</tbody>
+        </table>
+      )}
+      {t.regionSpeeds.length > 0 && t.kind === 'brand-speed' && (
+        <table class="dtable mb-3">
+          <caption>品牌方提供的测速读数（高带宽测试线路，反映节点带宽上限，不代表家庭宽带日常速度）</caption>
+          <thead><tr><th scope="col">地区</th><th scope="col" class="n">节点数</th><th scope="col" class="n">平均速度中位数</th><th scope="col" class="n">约合</th><th scope="col" class="n">TLS 延迟中位数</th></tr></thead>
+          <tbody>{t.regionSpeeds.map((r) => (<tr><td class="lead" data-label="地区">{r.region}</td><td class="n" data-label="节点数">{r.nodes}</td><td class="n" data-label="平均速度中位数">{r.medianMBs} MB/s</td><td class="n" data-label="约合">{r.medianMbps} Mbps</td><td class="n" data-label="TLS 延迟中位数">{r.tlsLatencyMs} ms</td></tr>))}</tbody>
+        </table>
+      )}
+      <dl class="small grid gap-x-6 gap-y-1 sm:grid-cols-2">
+        {t.testTool && <div><dt class="inline muted">测试工具：</dt><dd class="inline">{t.testTool}</dd></div>}
+        {t.testLine && <div><dt class="inline muted">测试线路：</dt><dd class="inline">{t.testLine}</dd></div>}
+        {t.isp && <div><dt class="inline muted">测试网络：</dt><dd class="inline">{t.isp}</dd></div>}
+        {t.nodeName && <div><dt class="inline muted">测试节点：</dt><dd class="inline">{t.nodeName}</dd></div>}
+        {t.protocol && <div><dt class="inline muted">协议：</dt><dd class="inline">{t.protocol}</dd></div>}
+        {t.testLocation && <div><dt class="inline muted">测试地点：</dt><dd class="inline">{t.testLocation}</dd></div>}
+        {t.source && <div><dt class="inline muted">数据来源：</dt><dd class="inline">{t.source}</dd></div>}
+        {t.scope && <div class="sm:col-span-2"><dt class="inline muted">统计口径：</dt><dd class="inline">{t.scope}</dd></div>}
+      </dl>
+      {rest.length > 0 && (
+        <ul class="small mt-3 space-y-1 list-disc pl-5">{rest.map((l) => <li>{l}</li>)}</ul>
+      )}
+    </>
+  )}
+  <p class="xs muted mt-3">{t.disclaimer ? `${t.disclaimer}。` : ''}核验状态：{t.verificationStatus}。单次记录不代表长期稳定性。</p>
+</article>

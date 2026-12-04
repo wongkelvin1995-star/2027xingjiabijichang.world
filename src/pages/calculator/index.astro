@@ -1,0 +1,146 @@
+---
+// /calculator/ 机场流量成本计算器：三项计算工具 + 使用说明。理论与错误算法的展开放在第 37 篇文章，这里只讲“怎么用、怎么读结果”。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import Faq from '../../components/Faq.astro';
+import ClientData from '../../components/ClientData.astro';
+import CostCalculator from '../../components/tools/CostCalculator.astro';
+import AnnualCost from '../../components/tools/AnnualCost.astro';
+import MonthlyVsAnnual from '../../components/tools/MonthlyVsAnnual.astro';
+import { offers, regularOffers, summaries, stats, DATA_DATE } from '../../lib/data.ts';
+import { costPerGB, effectiveCostPerGB, wastedCost, savingVsMonthly, breakEvenMonths, fmtCNY, fmtGB, fmtPerGB, fmtPct, round } from '../../lib/pricing.ts';
+
+// 工具可直接带入的报价数量（与工具脚本的筛选条件一致）
+const presetCount = regularOffers.filter((o) => o.months != null && o.monthlyGB != null).length;
+const cyclesByPlan = new Map<string, Set<string>>();
+for (const o of regularOffers) {
+  if (!cyclesByPlan.has(o.planId)) cyclesByPlan.set(o.planId, new Set());
+  cyclesByPlan.get(o.planId)!.add(o.cycle);
+}
+const pairCount = [...cyclesByPlan.values()].filter((s) => s.has('monthly') && s.has('annual')).length;
+
+// 示例一：编辑顺序中第一个“入门月付档同时有年付价”的品牌（仅作演示，不代表推荐或排名）
+const exSummary = summaries.find((s) => s.entry != null && s.entry.monthlyGB != null && s.entry.perGB != null && regularOffers.some((o) => o.planId === s.entry!.planId && o.cycle === 'annual'));
+if (!exSummary?.entry) throw new Error('/calculator/: 数据中找不到同时有月付与年付价的入门套餐，无法生成计算示例');
+const a = exSummary.entry;
+const aGB = a.monthlyGB as number;
+const aAnnual = regularOffers.find((o) => o.planId === a.planId && o.cycle === 'annual')!;
+const USED_SHARE = 0.4; // 示例假设：每月只用到套餐流量的四成
+const aUsed = round(aGB * USED_SHARE, 0);
+const aEff = effectiveCostPerGB(a.price, aGB, aUsed);
+const aWaste = wastedCost(a.price, aGB, aUsed);
+const aUtil = aUsed / aGB;
+const aYearMonthly = a.price * 12;
+const aSave = savingVsMonthly(a.price, aAnnual.price, 12);
+const aEven = breakEvenMonths(a.price, aAnnual.price);
+const aShort = aEven != null && aEven > 1 ? aEven - 1 : null; // 比回本月数少一个月的情形
+const aShortDiff = aShort != null ? round(aAnnual.price - a.price * aShort, 2) : null;
+
+// 示例二：另一品牌中实付金额最低的年付小包，用来说明“折合月费”与“实付金额”的差别
+const b = regularOffers
+  .filter((o) => o.type === 'annual-small' && o.brandId !== a.brandId && o.perMonth != null && o.totalGB != null && o.perGB != null && o.monthlyGB != null)
+  .sort((x, y) => x.price - y.price || (x.perGB as number) - (y.perGB as number))[0];
+const bWrong = b ? costPerGB(b.perMonth as number, b.totalGB as number) : null;
+// 月付价低于常规月付最低价的限时档（stats.minEntryMonthly 只统计常规报价）
+const limitedCheapMonthly = offers.filter((o) => o.limited && o.cycle === 'monthly' && o.price < stats.minEntryMonthly);
+// 拉丁字母或数字开头的品牌名前留空格，中文名前不留
+const spBefore = (s: string) => (/^[A-Za-z0-9]/.test(s) ? ` ${s}` : s);
+---
+<Base path="/calculator/">
+  <p slot="lead">
+    三个计算工具放在同一页：算每 GB 流量成本、算用满一年的总花费、比较月付与年付。数字可以自己填，也可以从本站已收录的 {presetCount} 条带购买周期的常规报价中直接带入（数据日期 {DATA_DATE}）。所有计算都在你的浏览器里完成，不会上传任何输入。
+  </p>
+
+  <ClientData />
+
+  <Section title="计算每 GB 流量成本与实际使用费用" id="cost-calculator" desc="先得到折合月费和名义每 GB 成本；填上真实用量后，再看按实际使用计算的单价和没用完的部分值多少钱。">
+    <CostCalculator />
+  </Section>
+
+  <Section title="三个数字分别怎么算" id="formulas">
+    <div class="prose">
+      <p>
+        看套餐价格时，最容易混在一起的是三个口径：一次要付多少钱、平摊到每个月是多少、每 1 GB 流量合多少钱。计算器把它们拆开显示，公式并不复杂：
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>公式与示例 · 示例取自{spBefore(a.brandName)}「{a.planName}」（每月 {fmtGB(aGB)}，月付 {fmtCNY(a.price)}，年付 {fmtCNY(aAnnual.price)}）· 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">指标</th><th scope="col">算法</th><th scope="col" class="n">示例结果</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="lead" data-label="指标">折合月费</td><td data-label="算法">实付金额 ÷ 周期月数</td><td class="n" data-label="示例结果">年付 {fmtCNY(aAnnual.price)} ÷ 12 = {fmtCNY(aAnnual.perMonth, 2)}/月</td></tr>
+        <tr><td class="lead" data-label="指标">名义每 GB 成本</td><td data-label="算法">实付金额 ÷ 周期总流量（每月流量 × 周期月数）</td><td class="n" data-label="示例结果">月付 {fmtCNY(a.price)} ÷ {fmtGB(aGB)} = {fmtPerGB(a.perGB)}</td></tr>
+        <tr><td class="lead" data-label="指标">使用率</td><td data-label="算法">每月实际使用 ÷ 每月流量</td><td class="n" data-label="示例结果">{fmtGB(aUsed)} ÷ {fmtGB(aGB)} = {fmtPct(aUtil)}</td></tr>
+        <tr><td class="lead" data-label="指标">实际每 GB 成本</td><td data-label="算法">折合月费 ÷ 每月实际使用</td><td class="n" data-label="示例结果">{fmtCNY(a.price)} ÷ {fmtGB(aUsed)} = {fmtPerGB(aEff)}</td></tr>
+        <tr><td class="lead" data-label="指标">每月未用流量对应金额</td><td data-label="算法">折合月费 × 未用流量 ÷ 每月流量</td><td class="n" data-label="示例结果">{fmtCNY(aWaste, 2)}</td></tr>
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <h3>示例一：流量用不完时，单价会变成多少</h3>
+      <p>
+        以{spBefore(a.brandName)}「{a.planName}」月付档为例：每月 {fmtGB(aGB)}，实付 {fmtCNY(a.price)}，名义每 GB 成本是 {fmtPerGB(a.perGB)}。假设你每月实际只用到 {fmtGB(aUsed)}，使用率就是 {fmtPct(aUtil)}。这时钱还是付了 {fmtCNY(a.price)}，真正用掉的每 1 GB 却合到 {fmtPerGB(aEff)}，剩下没用的流量按名义单价折算约 {fmtCNY(aWaste, 2)}，到期清零，不会退回。
+      </p>
+      <p>
+        这个例子想说明的是：名义每 GB 成本只在“流量基本用完”时才有参考意义。把自己的真实用量填进“每月实际使用”一栏，比较不同档位的<strong>实际每 GB 成本</strong>，往往会发现大流量档并不比小流量档划算。不清楚自己用多少，可以先到 <a href="/knowledge/traffic/">流量需求估算</a> 估一个大概值；使用率与性价比的关系，在 <a href="/articles/traffic-utilization-and-value/">流量使用率与性价比</a> 和 <a href="/articles/unused-traffic-waste/">没用完的流量算不算浪费</a> 两篇文章里有更完整的讨论。
+      </p>
+      {b && (
+        <>
+          <h3>示例二：折合月费很低，不等于每月只付这么多</h3>
+          <p>
+            {b.brandName}「{b.planName}」是一个只能按年购买的小流量套餐：每月 {fmtGB(b.monthlyGB)}，一次实付 {fmtCNY(b.price)}。在计算器里填入实付 {fmtCNY(b.price)}、周期 {b.months} 个月，得到折合月费 {fmtCNY(b.perMonth, 2)}，一年可用流量合计 {fmtGB(b.totalGB)}，名义每 GB 成本 {fmtPerGB(b.perGB)}。
+          </p>
+          <p>
+            这里有两个读数要分清。第一，{fmtCNY(b.perMonth, 2)} 是换算出来的月均值，下单当天要付的是整笔 {fmtCNY(b.price)}；本站收录的常规套餐里，月付价都不低于 {fmtCNY(stats.minEntryMonthly)}，折合月费更低的只出现在这类需要预付的长周期里{limitedCheapMonthly.length > 0 && `（标注限时开放的活动档不计在内，其中有 ${limitedCheapMonthly.length} 条月付低于这个价格）`}。第二，算每 GB 成本时分子和分母要用同一个周期：用实付 {fmtCNY(b.price)} 除以全年 {fmtGB(b.totalGB)}，或者用折合月费除以每月 {fmtGB(b.monthlyGB)}，结果相同；如果误把折合月费除以全年流量，会得到 {fmtPerGB(bWrong)} 这样只有正确值 1/{b.months} 的偏低数字。两种口径的区别详见 <a href="/articles/monthly-equivalent-vs-actual-payment/">折合月费与实付金额</a>。
+          </p>
+        </>
+      )}
+    </div>
+  </Section>
+
+  <Section title="计算连续使用一年的总花费" id="annual-cost" desc="同一个套餐按月付、季付、半年付、年付连续用满 12 个月，各要付多少、比连续月付省多少。">
+    <AnnualCost />
+    <div class="prose mt-6">
+      <p>
+        选好品牌和套餐后，表格会列出四种购买周期各自的单次实付、12 个月内需要购买的次数、合计支出，以及相对“连续 12 次月付”的差额。品牌资料中没有的周期显示为“资料未提供”，不会用其他周期的价格去推算。只按年销售的小流量套餐没有月付价，差额一栏会显示“无月付价可比”。如果你手上的价格与本站收录的不同（例如活动价或用码后的价格），切换到“自定义输入”填自己的数字即可。
+      </p>
+      <p>
+        本页只提供计算，不重复列出各品牌年付价格表；想直接浏览已收录的年付套餐和研究结论，请看 <a href="/plans/annual/">年付套餐研究</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="比较月付与年付哪种更省" id="monthly-vs-annual" desc="关键不在年付便宜多少，而在你是否真的会用满回本所需的月数。">
+    <MonthlyVsAnnual />
+    <div class="prose mt-6">
+      <h3>示例三：年付要用满几个月才不吃亏</h3>
+      <p>
+        仍以{spBefore(a.brandName)}「{a.planName}」为例：月付 {fmtCNY(a.price)}，连续 12 个月合计 {fmtCNY(aYearMonthly)}；年付一次 {fmtCNY(aAnnual.price)}，用满一年{aSave.saved >= 0 ? `可省 ${fmtCNY(aSave.saved)}，约为月付合计的 ${fmtPct(aSave.ratio)}` : `反而多付 ${fmtCNY(-aSave.saved)}`}。
+        {aEven != null
+          ? `用年付价除以月付价再向上取整，得到回本月数 ${aEven} 个月：用到第 ${aEven} 个月，月付累计才追上年付价。`
+          : '按这组价格，年付在一年内无法回本。'}
+        {aShort != null && aShortDiff != null && aShortDiff > 0 && `如果只用了 ${aShort} 个月就不再需要，按月付只花 ${fmtCNY(a.price * aShort)}，年付反而多花 ${fmtCNY(aShortDiff)}。`}
+      </p>
+      <p>
+        在工具里把“预计实际使用月数”改成一个保守的数字，结论会随之变化。本站已收录的常规套餐中，有 {pairCount} 个同时提供月付价和年付价，可以在下拉框里直接带入。年付的金额优势是确定的，风险在于时间：一年里线路调整、需求变化或想换一家，都可能让预付的钱用不完。回本月数的推导和几种典型情形见 <a href="/articles/annual-plan-break-even/">年付回本点怎么算</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="使用计算器时的常见错误" id="mistakes">
+    <div class="prose">
+      <ul>
+        <li><strong>把一次性流量包填成月付。</strong>不限时流量包没有周期，买来的总流量用多久取决于你自己，不存在固定的“月费”。只有先确定打算用几个月，才能把它和按月套餐放在一起比；本页的工具不会替你做这个假设。</li>
+        <li><strong>周期月数和流量口径不一致。</strong>“每月流量”一栏填的是每个月可用的量，不是整个周期的总量。年付套餐如果把全年流量填进去、周期又填 12，单价会被算低。</li>
+        <li><strong>用折前价算成本，却按折后价付款（或反过来）。</strong>有优惠码时，先在 <a href="/knowledge/discounts/">优惠与折扣</a> 页确认这张码对所选套餐和周期是否适用，再把折后实付填进计算器。</li>
+        <li><strong>只比较名义单价。</strong>单价低的大流量档，如果使用率很低，实际每 GB 成本可能高于小流量档。这也是 <a href="/articles/why-cheapest-is-not-best-value/">低价不等于高性价比</a> 一文的核心观点。</li>
+        <li><strong>把计算结果当成结算金额。</strong>工具使用的是 {DATA_DATE} 收录的价格，品牌随时可能调价；下单前以结算页显示的金额为准。</li>
+      </ul>
+      <p>
+        每 GB 成本这个指标本身的含义、适用范围和更多容易算错的情形，放在 <a href="/articles/cost-per-gb-calculation/">每 GB 成本怎么算</a> 一文中说明，本页不再展开。算完成本后，如果想按预算反过来找套餐，可以使用 <a href="/budget/">预算规划</a> 页的预算匹配工具；全部工具的入口在 <a href="/tools/">工具中心</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Faq owner="/calculator/" />
+</Base>

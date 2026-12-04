@@ -1,0 +1,165 @@
+---
+// /research/ 原创消费研究中心：已发布研究的索引、计划中的专题（数据不足时不设页面、不放链接）、研究方法与数据范围。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { brands, plans, offers, benchmarks, priceHistory, sources, scoreOf, benchmarkKind, BENCHMARK_KIND_LABEL, DATA_DATE, type Benchmark } from '../../lib/data.ts';
+import { meta } from '../../lib/site.ts';
+
+const names = (xs: string[]) => xs.join('、');
+const isStr = (v: string | null | undefined): v is string => v != null && v.trim() !== '';
+const MIN_DAYS = 3; // 多日研究要求同一品牌、同一时段至少连续测试的天数（与 /methodology/ 的网络稳定性出分条件一致）
+const SMALL_N = 10; // 可比的点少于 10 个时，本站只做逐点描述
+const PP = '/research/price-performance/';
+const PUBLISHED = [PP];
+
+// ---------- 样本 ----------
+const done = benchmarks.filter((t) => !t.pending);
+const pending = benchmarks.filter((t) => t.pending);
+const panels = done.filter((t) => t.kind === 'latency-panel' && t.summary != null);
+const singles = done.filter((t) => t.kind === 'speedtest' && t.speed != null);
+const pricedN = brands.filter((b) => scoreOf(b.id).inputs.entryMonthly != null).length;
+const studyN = new Set([...panels, ...singles].map((t) => t.brandId)).size;
+const panelSources = [...new Set(panels.map((t) => t.sourceType))];
+const singleSources = [...new Set(singles.map((t) => t.sourceType))];
+const slotsDistinct = new Set(panels.map((t) => t.testTime)).size === panels.length;
+const smallSample = Math.max(panels.length, singles.length) < SMALL_N;
+
+const lastDay = (t: Benchmark) => t.testDateEnd ?? t.testDate;
+const rangeOf = (recs: Benchmark[]) => {
+  const firsts = recs.map((t) => t.testDate).filter(isStr).sort();
+  const lasts = recs.map(lastDay).filter(isStr).sort();
+  if (firsts.length === 0) return '日期未注明';
+  const a = firsts[0];
+  const b = lasts[lasts.length - 1];
+  const undated = recs.length - firsts.length;
+  return `${a === b ? a : `${a} 至 ${b}`}${undated > 0 ? `（另有 ${undated} 条未注明日期）` : ''}`;
+};
+// 记录类型的称呼与归类用 data.ts 的全站统一口径（benchmarkKind / BENCHMARK_KIND_LABEL）
+const inventory = [
+  { label: BENCHMARK_KIND_LABEL['latency-panel'], recs: panels, use: '价格与延迟的对照；按时段整理' },
+  { label: BENCHMARK_KIND_LABEL.speedtest, recs: singles, use: '价格与测速的对照' },
+  { label: BENCHMARK_KIND_LABEL['regional-speed'], recs: done.filter((t) => benchmarkKind(t) === 'regional-speed'), use: '只作个案说明，不进入对照' },
+  { label: BENCHMARK_KIND_LABEL['brand-speed'], recs: done.filter((t) => benchmarkKind(t) === 'brand-speed'), use: '只作参照，不作为结论依据' },
+  { label: BENCHMARK_KIND_LABEL.connectivity, recs: done.filter((t) => benchmarkKind(t) === 'connectivity'), use: '只说明当次能否连通，不进入对照' },
+]
+  .filter((r) => r.recs.length > 0)
+  .map((r) => ({ ...r, brandsN: new Set(r.recs.map((t) => t.brandId)).size, srcs: [...new Set(r.recs.map((t) => t.sourceType))], range: rangeOf(r.recs) }));
+
+// ---------- 计划中的专题：数据是否具备 ----------
+const panelsPerBrand = new Map<string, number>();
+for (const t of panels) panelsPerBrand.set(t.brandId, (panelsPerBrand.get(t.brandId) ?? 0) + 1);
+const maxPanelsPerBrand = Math.max(0, ...panelsPerBrand.values());
+const rangedN = panels.filter((t) => t.testDateEnd != null).length;
+// 同一品牌、同一时段、能确认具体日期的面板最多覆盖几天（只注明日期范围的面板无法确认是哪一天）
+const sameSlotDays = (() => {
+  const m = new Map<string, Set<string>>();
+  for (const t of panels) {
+    if (!t.testDate || t.testDateEnd) continue;
+    const k = `${t.brandId}|${t.testTime ?? ''}`;
+    m.set(k, (m.get(k) ?? new Set<string>()).add(t.testDate));
+  }
+  return Math.max(0, ...[...m.values()].map((s) => s.size));
+})();
+const multiDayReady = sameSlotDays >= MIN_DAYS;
+const snapshots = priceHistory.snapshots;
+const snapDates = snapshots.map((s) => s.date);
+const snapBrands = snapshots.length > 0 ? snapshots[snapshots.length - 1].entries.length : 0;
+const historyReady = snapshots.length >= 2;
+const planned = [
+  {
+    title: '同一品牌的多日分时段延迟',
+    question: '同一个品牌在一天里的不同时段、连续多天测下来，延迟读数会不会明显起伏？',
+    need: `同一品牌、同一条宽带、同一时段至少连续 ${MIN_DAYS} 天的延迟面板，并尽量覆盖包括晚高峰在内的多个时段。`,
+    have: `现有 ${panels.length} 张面板来自 ${panelsPerBrand.size} 个品牌，每个品牌最多 ${maxPanelsPerBrand} 张${rangedN > 0 ? `，其中 ${rangedN} 张只注明测于某个日期范围内` : ''}；同一品牌、同一时段能确认日期的记录最多只有 ${sameSlotDays} 天。`,
+    ready: multiDayReady,
+  },
+  {
+    title: '套餐价格变动追踪',
+    question: '各品牌的入门月付和最低年付，会随时间怎样变化？涨价、降价是否集中在某些档位？',
+    need: '多个日期的价格快照。每次导入新资料后追加一个快照，不回填旧日期，也不推算中间的价格。',
+    have: `现有 ${snapshots.length} 个价格快照（${snapDates.length > 0 ? names(snapDates) : '无'}），记录 ${snapBrands} 家品牌的入门月付与最低年付。${historyReady ? '' : snapshots.length === 1 ? '只有一个时间点，比较不了涨跌，更谈不上趋势。' : '还没有可比较的快照。'}`,
+    ready: historyReady,
+  },
+];
+const waiting = planned.filter((p) => !p.ready).length;
+const ppMeta = meta(PP);
+---
+<Base path="/research/">
+  <p slot="lead">
+    这里汇集本站的原创研究。每项研究只用站内已收录的价格资料和实测记录，写明样本数量、数据日期和不能下的结论。目前已发布 {PUBLISHED.length} 项专题{waiting > 0 ? `；另有 ${waiting} 项要等数据积累到足够条件后才会动笔，暂不设页面` : ''}。
+  </p>
+
+  <Section title="已发布的研究" id="published" desc="研究页面随资料重新计算，页面上的数字以数据日期为准。">
+    <article class="card min-w-0">
+      <h3 class="mb-2"><a href={PP}>{ppMeta.h1}</a></h3>
+      <p class="small"><strong>研究的问题：</strong>入门价更高的品牌，延迟和测速读数是否也更好？</p>
+      <ul class="small mt-3 list-disc space-y-2 pl-5">
+        <li><strong>价格数据：</strong>{pricedN} 家品牌的入门月付与主流档每 GB 成本，数据日期 {DATA_DATE}。</li>
+        <li><strong>实测数据：</strong>{panels.length} 张延迟面板（{names(panelSources)}）与 {singles.length} 条单节点测速（{names(singleSources)}），涉及 {studyN} 个品牌。</li>
+        <li><strong>主要局限：</strong>{slotsDistinct ? '各张延迟面板取自不同时段' : '延迟面板的测试时段不统一'}，测速的节点和服务器也对不齐；{smallSample ? `每类样本都不到 ${SMALL_N} 个点，` : ''}因此不计算相关系数，只逐点对照。</li>
+      </ul>
+      <p class="mt-4"><a href={PP} class="btn btn-navy btn-sm">阅读这项研究</a></p>
+    </article>
+  </Section>
+
+  <Section title="计划中的研究" id="planned" desc={waiting === planned.length ? '以下专题的数据还不够，暂不发布，也不单独建页；数据达到条件后再动笔。' : waiting === 0 ? '以下专题的数据已经具备，正在撰写，完成后再单独建页。' : '以下专题按数据是否具备分别标注；数据还不够的暂不发布，也不单独建页。'}>
+    <div class="grid gap-4 md:grid-cols-2">
+      {planned.map((p) => (
+        <article class="card min-w-0">
+          <p class="mb-2"><span class={p.ready ? 'tag tag-emerald' : 'tag'}>{p.ready ? '数据已具备，待撰写' : '计划中 · 数据不足'}</span></p>
+          <h3 class="mb-2">{p.title}</h3>
+          <dl class="small space-y-2">
+            <div><dt class="font-semibold">要回答的问题</dt><dd>{p.question}</dd></div>
+            <div><dt class="font-semibold">需要的数据</dt><dd>{p.need}</dd></div>
+            <div><dt class="font-semibold">现有数据</dt><dd>{p.have}</dd></div>
+          </dl>
+        </article>
+      ))}
+    </div>
+  </Section>
+
+  <Section title="研究方法与数据范围" id="method" desc={`价格单位为人民币（${sources.currency}），时间均为 ${sources.timezone}。`}>
+    <table class="dtable">
+      <caption>本站实测档案中可用于研究的记录 · {pending.length > 0 ? `另有 ${pending.length} 条待补充的记录未计入 · ` : ''}数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">记录类型</th><th scope="col" class="n">记录数</th><th scope="col" class="n">涉及品牌</th><th scope="col">来源类型</th><th scope="col">测试日期</th><th scope="col">在研究中的用途</th></tr>
+      </thead>
+      <tbody>
+        {inventory.map((r) => (
+          <tr>
+            <td class="lead" data-label="记录类型">{r.label}</td>
+            <td class="n" data-label="记录数">{r.recs.length} 条</td>
+            <td class="n" data-label="涉及品牌">{r.brandsN} 家</td>
+            <td data-label="来源类型">{names(r.srcs)}</td>
+            <td data-label="测试日期"><span class="num">{r.range}</span></td>
+            <td data-label="在研究中的用途">{r.use}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        <strong>同一份资料出发。</strong>价格来自 {brands.length} 家品牌的资料，共 {plans.length} 个套餐、按付款周期拆开后 {offers.length} 条报价；读数来自上表的实测档案。研究页面上的每个数字都由这些资料直接算出，资料没写的就写明“未注明”或不展示，不拿估计值补齐。
+      </p>
+      <p>
+        <strong>不同来源分开处理。</strong>站长提供的延迟面板、站长实测的测速和品牌方提供的测速，工具、测试线路和取得方式都不一样。研究里不会把它们揉成一个分数，也不会把不同时段的读数排成名次；品牌方的数据只作参照，不作为结论的依据。
+      </p>
+      <p>
+        <strong>样本小就只做描述。</strong>可比的点只有个位数、测试条件又对不齐时，本站不算相关系数、不拟合曲线，而是把每个点列出来，说清它们为什么不能直接比较。每项研究都单独写出“能说明什么”和“不能说明什么”，结论只限于当时的样本。
+      </p>
+      <p>
+        <strong>数据更新后重算。</strong>新的实测记录或价格快照入库后，研究页面会按新资料重新计算，结论随之调整。评分怎么算见 <a href="/methodology/">评估标准</a>，每类资料从哪里来见 <a href="/data-sources/">数据来源</a>，全部实测记录见 <a href="/reviews/">实测档案</a>，已有的价格快照见 <a href="/price-archive/">价格档案</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="相关原创文章" id="articles" desc="研究页回答“现有数据说明了什么”，文章负责解释背后的概念和算法。">
+    <ul class="grid gap-3 sm:grid-cols-2">
+      <li class="card card-tight min-w-0"><a href="/articles/single-speed-test-limitations/" class="font-semibold">单次测速的局限</a><p class="small muted mt-1">一次读数受时段、节点和测速服务器影响，为什么不能代表长期表现。</p></li>
+      <li class="card card-tight min-w-0"><a href="/articles/why-cheapest-is-not-best-value/" class="font-semibold">为什么最便宜的不一定最划算</a><p class="small muted mt-1">只看标价会忽略流量、周期和用不完的部分，价格要和用量一起看。</p></li>
+      <li class="card card-tight min-w-0"><a href="/articles/cost-per-gb-calculation/" class="font-semibold">每 GB 成本怎么算</a><p class="small muted mt-1">每 GB 成本的通用算法（名义单价与实际单价），以及常见的算错方式。</p></li>
+      <li class="card card-tight min-w-0"><a href="/articles/monthly-equivalent-vs-actual-payment/" class="font-semibold">折合月费与实际支付</a><p class="small muted mt-1">长周期套餐的“折合每月”看起来便宜，但需要一次付清。</p></li>
+    </ul>
+    <p class="mt-4"><a href="/articles/" class="btn btn-ghost">查看全部研究文章</a></p>
+  </Section>
+</Base>

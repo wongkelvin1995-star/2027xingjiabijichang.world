@@ -1,0 +1,302 @@
+---
+// /budget/50-plus/ 折合月费 50 元及以上的价格带：大流量档。以价格带为入口，讨论“花到这个价位值不值”。
+// 本页的重点是流量使用率门槛：每月要实际用掉多少，高档才比同品牌低一档划算。
+// 以流量需求为入口的选购在 /users/heavy/；独享定制线路不计入本档统计，只说明它是另一类商品。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, offers, regularOffers, byBand, DATA_DATE, type OfferRow } from '../../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, effectiveCostPerGB, fmtCNY, fmtGB, fmtPerGB, fmtPct, round, type BudgetBand } from '../../../lib/pricing.ts';
+
+const BAND: BudgetBand = '50-plus';
+const bandIndex = BUDGET_BANDS.findIndex((b) => b.key === BAND);
+const band = BUDGET_BANDS[bandIndex];
+if (!band) throw new Error('/budget/50-plus/: 预算档定义缺失');
+const lowerBand = BUDGET_BANDS[bandIndex - 1] ?? null;
+/** 两张报价表各自最多列出的条数 */
+const LIMIT = 20;
+/** 本页的流量分组下限（GB），只是分组口径 */
+const BUCKETS = [0, 500, 1000, 1500];
+
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const nums = (xs: (number | null)[]) => xs.filter((v): v is number => v != null);
+const names = (xs: string[]) => xs.join('、');
+/** 把名称接进中文句子：以字母或数字开头的名称前补一个空格，以汉字开头的不补 */
+const spBefore = (s: string) => (/^[A-Za-z0-9]/.test(s) ? ` ${s}` : s);
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+const cnyRange = (xs: number[], d?: number) => (xs.length === 0 ? '—' : minOf(xs) === maxOf(xs) ? fmtCNY(minOf(xs), d) : `${fmtCNY(minOf(xs), d)}–${fmtCNY(maxOf(xs), d)}`);
+const perGBRange = (xs: number[]) => (xs.length === 0 ? '—' : minOf(xs) === maxOf(xs) ? fmtPerGB(minOf(xs)) : `${fmtPerGB(minOf(xs))}–${fmtPerGB(maxOf(xs))}`);
+const gbRange = (xs: number[]) => {
+  if (xs.length === 0) return '—';
+  const lo = minOf(xs);
+  const hi = maxOf(xs);
+  if (lo === hi) return fmtGB(lo);
+  return hi < 1000 ? `${lo}–${hi} GB` : `${fmtGB(lo)}–${fmtGB(hi)}`;
+};
+/** 分析表里统一用 GB 作单位，便于门槛与额度直接对照 */
+const gbText = (n: number) => `${Math.round(n)} GB`;
+const byName = (a: OfferRow, b: OfferRow) => a.brandName.localeCompare(b.brandName, 'zh-Hans-CN');
+/** 每 GB 成本从低到高；相同时按实付金额，再相同按品牌名称（与编辑推荐顺序无关） */
+const byPerGB = (a: OfferRow, b: OfferRow) => (a.perGB ?? Infinity) - (b.perGB ?? Infinity) || a.price - b.price || byName(a, b);
+const planLabel = (o: OfferRow) => `${o.brandName}「${o.planName}」`;
+
+// ---------- 本档报价，按付款现实拆成两组 ----------
+const list = byBand(BAND);
+if (list.length === 0) throw new Error('/budget/50-plus/: 该预算档没有报价数据');
+const monthly = list.filter((o) => o.cycle === 'monthly').sort(byPerGB);
+const prepaid = list.filter((o) => o.cycle !== 'monthly').sort(byPerGB);
+if (monthly.length === 0) throw new Error('/budget/50-plus/: 该预算档没有月付报价，页面内容需要重写');
+const brandIds = [...new Set(list.map((o) => o.brandId))];
+const gbs = nums(list.map((o) => o.monthlyGB));
+const monthlyPrices = monthly.map((o) => o.price);
+const monthlyPerGBs = nums(monthly.map((o) => o.perGB));
+const prepaidPrices = prepaid.map((o) => o.price);
+const annualPrices = prepaid.filter((o) => o.cycle === 'annual').map((o) => o.price);
+const bestOverall = [...list].filter((o) => o.perGB != null).sort(byPerGB)[0] ?? null;
+const priciestPrepaid = [...prepaid].sort((a, b) => b.price - a.price || byName(a, b))[0] ?? null;
+
+// ---------- 这一档买到的流量：月付报价按流量分组 ----------
+const buckets = BUCKETS.map((lo, i) => {
+  const hi = BUCKETS[i + 1] ?? Infinity;
+  const rs = monthly.filter((o) => o.monthlyGB != null && o.monthlyGB >= lo && o.monthlyGB < hi);
+  const label = hi === Infinity ? `${fmtGB(lo)} 及以上` : lo === 0 ? `不足 ${fmtGB(hi)}` : `${fmtGB(lo)} 至不足 ${fmtGB(hi)}`;
+  return { lo, label, rs, brands: new Set(rs.map((o) => o.brandId)).size, prices: rs.map((o) => o.price), perGBs: nums(rs.map((o) => o.perGB)) };
+}).filter((b) => b.rs.length > 0);
+const BIG_GB = BUCKETS[1];
+const bigCount = monthly.filter((o) => o.monthlyGB != null && o.monthlyGB >= BIG_GB).length;
+const medHere = monthlyPerGBs.length > 0 ? median(monthlyPerGBs) : null;
+const lowerMonthly = lowerBand ? byBand(lowerBand.key).filter((o) => o.cycle === 'monthly') : [];
+const lowerMonthlyPerGBs = nums(lowerMonthly.map((o) => o.perGB));
+const lowerMonthlyGBs = nums(lowerMonthly.map((o) => o.monthlyGB));
+const medLower = lowerMonthlyPerGBs.length > 0 ? median(lowerMonthlyPerGBs) : null;
+const unitLower = medHere != null && medLower != null && medHere < medLower;
+
+// ---------- 流量使用率门槛：各品牌在本档流量最大的月付档 vs 同品牌低一档 ----------
+// 门槛用量 = 高档月费 ÷ 低一档名义每 GB 成本 = 高档月费 × 低一档流量 ÷ 低一档月费
+const allMonthly = regularOffers.filter((o) => o.cycle === 'monthly' && o.type === 'cycle' && o.monthlyGB != null && o.perGB != null);
+const thresholdRows = brandIds
+  .map((id) => {
+    const tiers = allMonthly.filter((o) => o.brandId === id).sort((a, b) => (a.monthlyGB as number) - (b.monthlyGB as number) || a.price - b.price);
+    const inBand = tiers.filter((o) => o.band === BAND);
+    const hi = inBand[inBand.length - 1];
+    if (!hi) return null;
+    const lower = tiers.filter((o) => (o.monthlyGB as number) < (hi.monthlyGB as number) && o.price < hi.price);
+    const lo = lower[lower.length - 1];
+    if (!lo) return null;
+    const hiGB = hi.monthlyGB as number;
+    const loGB = lo.monthlyGB as number;
+    const threshold = (hi.price * loGB) / lo.price;
+    return {
+      hi,
+      lo,
+      hiGB,
+      loGB,
+      threshold,
+      rate: threshold / hiGB,
+      reachable: threshold < hiGB - 1e-9, // 用满额度之前能否越过门槛
+      atHalf: effectiveCostPerGB(hi.price, hiGB, hiGB / 2), // 只用一半额度时的实际每 GB 成本
+      atLower: effectiveCostPerGB(hi.price, hiGB, loGB), // 用量只相当于低一档额度时的实际每 GB 成本
+    };
+  })
+  .filter((r): r is NonNullable<typeof r> => r != null)
+  .sort((a, b) => a.rate - b.rate || byName(a.hi, b.hi));
+const reachableRows = thresholdRows.filter((r) => r.reachable);
+const unreachableRows = thresholdRows.filter((r) => !r.reachable);
+/** 两个单价按 fmtPerGB 显示相同、实际不同时改用四位小数，避免“不低于”读起来像“相等” */
+const perGBPair = (a: number | null, b: number | null): [string, string] =>
+  a != null && b != null && a !== b && fmtPerGB(a) === fmtPerGB(b) ? [`¥${a.toFixed(4)}/GB`, `¥${b.toFixed(4)}/GB`] : [fmtPerGB(a), fmtPerGB(b)];
+const unreachableText = names(
+  unreachableRows.map((r) => {
+    const [hiText, loText] = perGBPair(r.hi.perGB, r.lo.perGB);
+    return `${planLabel(r.hi)}（${hiText}，低一档 ${loText}）`;
+  }),
+);
+const exA = reachableRows[0] ?? null;
+const exAHalfHigher = exA != null && exA.atHalf != null && exA.lo.perGB != null && exA.atHalf > exA.lo.perGB;
+
+// 门槛折算成每天的使用时长（每小时流量取自 USAGE_RATES）
+const DAYS = 30;
+const v4k = USAGE_RATES.find((r) => r.key === 'v4k') ?? null;
+const v1080 = USAGE_RATES.find((r) => r.key === 'v1080') ?? null;
+const reachThresholds = reachableRows.map((r) => r.threshold);
+const hoursPerDay = (gb: number, gbPerHour: number) => round(gb / DAYS / gbPerHour, 1);
+
+// ---------- 资料写明了流量补充方式的品牌 ----------
+const topUpBrands = brands.filter((b) => b.trafficRules.some((r) => /重置包|加油包|复购|叠加/.test(r)));
+
+// ---------- 独享定制：不计入本档，只说明它是另一类商品（从全部报价中按类型取） ----------
+const dedicated = offers.filter((o) => o.type === 'dedicated');
+const dedBrands = new Set(dedicated.map((o) => o.brandId)).size;
+const dedPrices = dedicated.map((o) => o.price);
+const dedWithGB = dedicated.filter((o) => o.monthlyGB != null);
+const dedGBs = nums(dedicated.map((o) => o.monthlyGB));
+const dedPerGBs = nums(dedicated.map((o) => o.perGB));
+const dedNote = dedicated.find((o) => o.note != null) ?? null;
+const dedAskCount = dedicated.filter((o) => /客服|工单/.test(o.note ?? '')).length;
+const dedAllMonthly = dedicated.every((o) => o.cycle === 'monthly');
+// 一次性流量包没有购买周期（band 为 null），同样不属于任何一档；这里只取数量用于说明
+const packCount = offers.filter((o) => o.type === 'non-expiring').length;
+
+// ---------- 页内导航（本页在手机上较长） ----------
+const TOC = [
+  { id: 'monthly', label: '可直接月付' },
+  { id: 'prepaid', label: '需预付长周期' },
+  { id: 'what-you-get', label: '买到的是什么' },
+  { id: 'usage-threshold', label: '使用率门槛' },
+  { id: 'not-worth', label: '何时不值得' },
+  { id: 'dedicated', label: '独享定制' },
+];
+---
+<Base path="/budget/50-plus/">
+  <p slot="lead">
+    折合月费在 {band.min} 元及以上的常规报价共 {list.length} 条，来自 {brandIds.length} 家品牌：可直接月付 {monthly.length} 条（月付 {cnyRange(monthlyPrices)}），需预付 {prepaid.length} 条，每月流量 {gbRange(gbs)}。{bestOverall && `名义每 GB 成本最低到 ${fmtPerGB(bestOverall.perGB)}，`}但这个单价以流量基本用完为前提，本页用数据算出各品牌大流量档的使用率门槛。{dedicated.length > 0 && `另有 ${dedicated.length} 条独享定制报价不计入本档。`}
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="chips">
+      {TOC.map((t) => <li><a href={`${band.url}#${t.id}`} class="chip inline-flex min-h-[44px] items-center no-underline hover:no-underline">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="可直接月付的套餐" id="monthly" desc="每月付一次、随时可以停的大流量报价。">
+    <OfferTable
+      rows={monthly}
+      limit={LIMIT}
+      cols={['brand', 'plan', 'cycle', 'price', 'perMonth', 'traffic', 'perGB']}
+      caption={`按每 GB 成本从低到高排序，相同时按实付金额、品牌名称 · 共 ${monthly.length} 条${monthly.length > LIMIT ? `，表中列出前 ${LIMIT} 条` : '，全部列出'} · 数据日期 ${DATA_DATE}`}
+    />
+    <p class="small muted mt-3">
+      排序字段是名义每 GB 成本，即假设流量全部用完时的单价；是否合适，要对照下文的使用率门槛。
+    </p>
+  </Section>
+
+  <Section title="需预付长周期的套餐" id="prepaid" desc="折合月费落在本档，但下单时要一次付清整期费用。">
+    <OfferTable
+      rows={prepaid}
+      limit={LIMIT}
+      cols={['brand', 'plan', 'cycle', 'price', 'perMonth', 'traffic', 'perGB']}
+      caption={`按每 GB 成本从低到高排序，相同时按实付金额、品牌名称 · 共 ${prepaid.length} 条${prepaid.length > LIMIT ? `，表中列出前 ${LIMIT} 条` : '，全部列出'} · 数据日期 ${DATA_DATE}`}
+    />
+    <div class="prose mt-6">
+      <p>
+        {prepaid.length > 0 && `本档预付报价一次实付 ${cnyRange(prepaidPrices)}${annualPrices.length > 0 ? `，其中年付在 ${cnyRange(annualPrices)} 之间` : ''}${priciestPrepaid ? `，金额最高的是${spBefore(planLabel(priciestPrepaid))}的${priciestPrepaid.cycleLabel}` : ''}。预付把名义单价压得更低，同时锁定了两件事：一笔不小的钱，和整个周期里每个月都要用掉的大额流量。`}两张表没有列全的报价，可以在各品牌资料页或 <a href="/budget/#budget-finder">预算匹配工具</a> 里查到{packCount > 0 && `；${packCount} 个不限时流量包是一次性购买，没有折合月费，不在这两张表的范围内`}。
+      </p>
+    </div>
+  </Section>
+
+  <Section title={`${band.min} 元以上买到的是什么`} id="what-you-get">
+    <table class="dtable">
+      <caption>本档月付报价按每月流量分组 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">每月流量</th><th scope="col" class="n">月付报价</th><th scope="col" class="n">品牌数</th><th scope="col" class="n">月付金额</th><th scope="col" class="n">名义每GB成本</th></tr>
+      </thead>
+      <tbody>
+        {buckets.map((b) => (
+          <tr>
+            <td class="lead" data-label="每月流量">{b.label}</td>
+            <td class="n" data-label="月付报价">{b.rs.length} 条</td>
+            <td class="n" data-label="品牌数">{b.brands} 家</td>
+            <td class="n" data-label="月付金额">{cnyRange(b.prices)}</td>
+            <td class="n" data-label="名义每GB成本">{perGBRange(b.perGBs)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {monthly.length} 条月付报价里，{bigCount} 条每月流量在 {fmtGB(BIG_GB)} 及以上。花到这个价位，多出来的钱基本对应更大的流量额度。{medHere != null && medLower != null && lowerBand && `${unitLower ? '单价确实更低' : '单价并没有更低'}：本档月付的名义每 GB 成本中位数是 ${fmtPerGB(medHere)}，“${lowerBand.label}”档是 ${fmtPerGB(medLower)}。`}不过月费是固定支出，单价只是把它摊到额度上的结果；额度用不完，摊到实际用量上的成本就会升高。
+      </p>
+      <p>
+        这一档适合总用量确实很大的情形：多台设备同时使用、长时间观看高清或 4K 视频、经常下载大文件。如果你是按具体的流量需求来找套餐，<a href="/users/heavy/">大流量用户指南</a> 以用量为入口做了比较；本页从价格带出发，回答的是“花到这个价位值不值”。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="流量使用率门槛：用掉多少才比低一档划算" id="usage-threshold">
+    <div class="prose">
+      <p>
+        判断一个大流量档值不值，可以拿它和同品牌的低一档比。低一档把流量用满时，每 GB 成本就是它的名义单价；高档的月费更高，只有实际用量足够大，摊下来的每 GB 成本才会低于这个数。于是有一个门槛：
+      </p>
+      <blockquote>门槛用量 = 高档月费 ÷ 低一档的名义每 GB 成本</blockquote>
+      <p>
+        每月实际用量超过门槛，高档才算在单价上胜出；达不到，就是在为用不到的额度付费。下表对每个品牌在本档流量最大的月付档做了这项计算。
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>各品牌本档流量最大的月付档与同品牌低一档的对照 · 按门槛占额度的比例从低到高排序 · 数据日期 {DATA_DATE} · 排序与编辑推荐顺序无关</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌</th>
+          <th scope="col">本档流量最大的月付档</th>
+          <th scope="col">同品牌低一档</th>
+          <th scope="col" class="n">门槛用量</th>
+          <th scope="col" class="n">占额度比例</th>
+        </tr>
+      </thead>
+      <tbody>
+        {thresholdRows.map((r) => (
+          <tr data-brand={r.hi.brandId}>
+            <td class="lead" data-label="品牌"><a href={r.hi.brandUrl} class="md:inline-block md:min-w-[5.5em]">{r.hi.brandName}</a></td>
+            <td class="small max-md:block max-md:text-left" data-label="本档流量最大的月付档"><div class="min-w-0 max-md:mt-0.5">{r.hi.planName}，{gbText(r.hiGB)}，月付 {fmtCNY(r.hi.price)}</div></td>
+            <td class="small max-md:block max-md:text-left" data-label="同品牌低一档"><div class="min-w-0 max-md:mt-0.5">{r.lo.planName}，{gbText(r.loGB)}，月付 {fmtCNY(r.lo.price)}（{fmtPerGB(r.lo.perGB)}）</div></td>
+            <td class="n" data-label="门槛用量">{r.reachable ? `约 ${gbText(r.threshold)}` : <span class="muted">用满也达不到</span>}</td>
+            <td class="n" data-label="占额度比例">{r.reachable ? fmtPct(r.rate) : '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      {exA && (
+        <p>
+          以门槛比例最低的{spBefore(planLabel(exA.hi))}为例：每月 {gbText(exA.hiGB)}、月付 {fmtCNY(exA.hi.price)}；低一档「{exA.lo.planName}」每月 {gbText(exA.loGB)}、月付 {fmtCNY(exA.lo.price)}，名义单价 {fmtPerGB(exA.lo.perGB)}。代入公式，{fmtCNY(exA.hi.price)} ÷（{fmtCNY(exA.lo.price)} ÷ {gbText(exA.loGB)}）≈ {gbText(exA.threshold)}，也就是每月要用到额度的 {fmtPct(exA.rate)} 以上，才比低一档划算。{exA.atHalf != null && `只用一半额度（${gbText(exA.hiGB / 2)}）时，实际每 GB 成本是 ${fmtPerGB(exA.atHalf)}${exAHalfHigher ? '，已经高于低一档的名义单价' : ''}；`}如果用量不超过 {gbText(exA.loGB)}，直接买低一档每月少付 {fmtCNY(exA.hi.price - exA.lo.price)}{exA.atLower != null && `，而留在高档的实际每 GB 成本至少是 ${fmtPerGB(exA.atLower)}`}。
+        </p>
+      )}
+      {reachableRows.length > 0 && (
+        <p>
+          {thresholdRows.length} 家品牌里，{reachableRows.length} 家的门槛在额度的 {fmtPct(minOf(reachableRows.map((r) => r.rate)))} 到 {fmtPct(maxOf(reachableRows.map((r) => r.rate)))} 之间，对应每月约 {gbText(minOf(reachThresholds))} 到 {gbText(maxOf(reachThresholds))}。{v4k && v1080 && `折算成使用强度，按 ${v4k.label}每小时 ${v4k.gbPerHour} GB 计，相当于每天 ${hoursPerDay(minOf(reachThresholds), v4k.gbPerHour)} 到 ${hoursPerDay(maxOf(reachThresholds), v4k.gbPerHour)} 小时；按 ${v1080.label}每小时 ${v1080.gbPerHour} GB 计，则是每天 ${hoursPerDay(minOf(reachThresholds), v1080.gbPerHour)} 到 ${hoursPerDay(maxOf(reachThresholds), v1080.gbPerHour)} 小时。`}单人日常使用很难到这个量，通常要多台设备同时使用或大量下载才会接近。
+        </p>
+      )}
+      {unreachableRows.length > 0 && (
+        <p>
+          另有 {unreachableRows.length} 家品牌的最大档即使把流量用满，每 GB 成本也不低于低一档：{unreachableText}。这类档位的意义只在于单个订阅能容纳更大的用量，而不在单价。
+        </p>
+      )}
+      <p>
+        门槛只比较单价。用量超过低一档的额度、又没到门槛时，高档买到的是余量：付的是“够用”的钱，不是“更便宜”的钱。使用率怎样影响套餐之间的比较，见 <a href="/articles/traffic-utilization-and-value/">流量使用率与性价比</a>；想知道没用完的流量折合多少钱，可以把自己的用量代入 <a href="/calculator/">成本计算器</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="什么情况下高预算并不值得" id="not-worth">
+    <div class="prose">
+      <ul>
+        <li><strong>用量没有超过低一档的额度。</strong>低一档已经够用，差价是纯支出。先按月付低一档用一个月，看实际消耗再决定。</li>
+        <li><strong>只有个别月份用量大。</strong>为了偶尔的高峰常年订大流量档，多数月份都在浪费额度。{topUpBrands.length > 0 && `${topUpBrands.length} 家品牌的资料写明了流量用完后的补充方式（${names(topUpBrands.map((b) => b.display))}），`}平时订低一档、高峰月份临时补充可能更省，规则见 <a href="/knowledge/traffic-rules/">流量规则</a>。</li>
+        <li><strong>为了更低的名义单价去预付长周期。</strong>金额越大，用不满或中途情况变化的代价越高。</li>
+        <li><strong>期待高价换来更好的网络表现。</strong>本档的价格差主要对应流量额度。价格与延迟、速度之间有没有关系，站内目前的实测样本还不足以下结论，见 <a href="/research/price-performance/">价格与网络表现分析</a>。</li>
+      </ul>
+      {lowerBand && (
+        <p>
+          以上有一条符合，就值得先看“<a href={lowerBand.url}>{lowerBand.label}</a>”一档{lowerMonthlyGBs.length > 0 && `：那里的月付档每月流量最高到 ${fmtGB(maxOf(lowerMonthlyGBs))}`}，不够用再回到这里。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="独享定制线路是另一类商品" id="dedicated">
+    <div class="prose">
+      {dedicated.length > 0 ? (
+        <p>
+          {dedBrands} 家品牌另有独享或定制线路，共 {dedicated.length} 条{dedAllMonthly ? '月付' : ''}报价，{dedAllMonthly ? `${cnyRange(dedPrices)}/月` : `实付 ${cnyRange(dedPrices)}`}{dedWithGB.length > 0 && `；其中 ${dedWithGB.length} 条注明每月 ${gbRange(dedGBs)}，折算单价 ${perGBRange(dedPerGBs)}，而本档常规月付报价是 ${perGBRange(monthlyPerGBs)}`}。{dedNote && `按资料备注，这类套餐卖的是线路条件而不是流量，例如${spBefore(planLabel(dedNote))}写的是“${dedNote.note}”。`}从套餐名称和备注看，它们面向独立 IP、跨境业务一类的特定用途，按流量单价比较没有意义，所以不参与本页的任何统计和排序。{dedAskCount > 0 && `其中 ${dedAskCount} 条的备注写明细节要向客服或工单确认；`}具体条件在各品牌资料页，价格区间的总览见 <a href="/pricing/">价格对比</a>。
+        </p>
+      ) : (
+        <p>当前资料中没有独享或定制线路的报价。</p>
+      )}
+    </div>
+  </Section>
+</Base>

@@ -1,0 +1,204 @@
+---
+// /knowledge/refund/ 退款与消费风险：各品牌退款与试用原文、四类归类、预付风险、降低损失的做法、本站无法核实的部分。
+// 归类直接取 brandFacts(b).refund，与 /methodology/ 售后评分的口径一致；页面只转述资料原文，不替品牌解释条款。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import { brands, regularOffers, summaries, brandFacts, DATA_DATE, type Brand, type OfferRow } from '../../../lib/data.ts';
+import { breakEvenMonths, fmtCNY } from '../../../lib/pricing.ts';
+
+type RefundKey = 'supported' | 'ask' | 'none' | 'unknown';
+const CATS: { key: RefundKey; label: string; rule: string; tag: string }[] = [
+  { key: 'supported', label: '明确支持', rule: '原文写明支持不满意退款、可申请退款或提供退款', tag: 'tag tag-emerald' },
+  { key: 'ask', label: '需联系客服或视情况', rule: '有退款说明，但只写需联系客服、按订单处理或以客服答复为准', tag: 'tag' },
+  { key: 'none', label: '不支持或未公布', rule: '原文写明不支持退款，或注明未见、未公布正式退款政策', tag: 'tag tag-warn' },
+  { key: 'unknown', label: '资料未注明', rule: '资料里没有关于退款的条目', tag: 'tag' },
+];
+const zh = (a: string, b: string) => a.localeCompare(b, 'zh-Hans-CN');
+const names = (xs: Brand[]) => xs.map((b) => b.display).join('、');
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const refundOf = (b: Brand) => b.support['退款'] ?? null;
+const trialOf = (b: Brand) => b.support['试用'] ?? null;
+
+// ---------- 四类归类 ----------
+const groups = CATS.map((c) => ({ ...c, list: brands.filter((b) => brandFacts(b).refund === c.key).sort((x, y) => zh(x.display, y.display)) }));
+const groupOf = (k: RefundKey) => {
+  const g = groups.find((x) => x.key === k);
+  if (!g) throw new Error(`/knowledge/refund/: 缺少归类 ${k}`);
+  return g;
+};
+const gSupported = groupOf('supported');
+const gAsk = groupOf('ask');
+const gNone = groupOf('none');
+const gUnknown = groupOf('unknown');
+const rows = groups.flatMap((g) => g.list.map((b) => ({ b, g })));
+const askIsLargest = groups.every((g) => g.key === 'ask' || g.list.length < gAsk.list.length);
+
+// ---------- 退款原文中的几种写法 ----------
+const texts = brands.map((b) => ({ b, t: refundOf(b) ?? '' })).filter((x) => x.t !== '');
+const supportedQualified = gSupported.list.filter((b) => /为准|询问|咨询/.test(refundOf(b) ?? ''));
+const noFixedTerms = texts.filter((x) => gAsk.list.includes(x.b) && /比例|期限/.test(x.t));
+const specialGoods = texts.filter((x) => /特殊商品/.test(x.t));
+const upgradeDiff = texts.filter((x) => /升级|补差价/.test(x.t));
+const writtenReply = texts.filter((x) => /书面/.test(x.t));
+const withNumbers = texts.filter((x) => /\d/.test(x.t));
+const byPlanType = texts.filter((x) => /流量包|小包|年付|季付|月付|不限时/.test(x.t));
+const textFacts = [
+  withNumbers.length === 0 ? `${texts.length} 条退款原文里没有一条写出比例或天数之类的具体数字` : null,
+  byPlanType.length === 0 ? '没有一家按套餐类型或付款周期分别说明退款规则' : null,
+].filter((s): s is string => s != null);
+
+// ---------- 试用 ----------
+const TRIAL_NO = /无免费试用|不提供试用/;
+const trialNo = brands.filter((b) => TRIAL_NO.test(trialOf(b) ?? ''));
+const trialOther = brands.filter((b) => trialOf(b) != null && !TRIAL_NO.test(trialOf(b) ?? ''));
+const trialNone = brands.filter((b) => trialOf(b) == null);
+const trialOffered = brands.filter((b) => {
+  const t = trialOf(b) ?? '';
+  return t !== '' && !/无|不提供|未见|需联系/.test(t);
+});
+
+// ---------- 预付金额 ----------
+const entries = summaries.map((s) => s.entry).filter((o): o is OfferRow => o != null);
+const entryPrices = entries.map((o) => o.price);
+const entryAnnuals = entries
+  .map((e) => regularOffers.find((o) => o.planId === e.planId && o.cycle === 'annual') ?? null)
+  .filter((o): o is OfferRow => o != null);
+const annualPrices = entryAnnuals.map((o) => o.price);
+const maxPrepay = [...regularOffers.filter((o) => o.type === 'cycle' && (o.months ?? 0) >= 12)].sort((a, b) => b.price - a.price)[0] ?? null;
+const multiYearBrands = new Set(regularOffers.filter((o) => o.cycle === 'biennial' || o.cycle === 'triennial').map((o) => o.brandId));
+
+// ---------- 规则调整的现成例子（订阅链接政策） ----------
+const policy = brands
+  .map((b) => ({ b, m: /(\d{4}\s*年\s*\d{1,2}\s*月)起/.exec(b.devices['订阅链接'] ?? '') }))
+  .filter((x): x is { b: Brand; m: RegExpExecArray } => x.m != null);
+const policyDates = [...new Set(policy.map((x) => x.m[1]))];
+const grandfathered = policy.filter((x) => /老用户原有订阅不受影响/.test(x.b.devices['订阅链接'] ?? ''));
+
+// ---------- 示例：资料归为“不支持或未公布”、入门档有年付价的品牌中，年付价最低的一家 ----------
+const USED_MONTHS = 1; // 假设用了 1 个月就不想继续
+const lossEx = gNone.list
+  .map((b) => {
+    const e = summaries.find((s) => s.brand.id === b.id)?.entry ?? null;
+    const a = e ? regularOffers.find((o) => o.planId === e.planId && o.cycle === 'annual') ?? null : null;
+    return e && a ? { b, e, a } : null;
+  })
+  .filter((x): x is { b: Brand; e: OfferRow; a: OfferRow } => x != null)
+  .sort((x, y) => x.a.price - y.a.price)[0] ?? null;
+const lossMonths = lossEx?.a.months ?? 12;
+const lossUnused = lossEx ? (lossEx.a.price * (lossMonths - USED_MONTHS)) / lossMonths : 0;
+const lossMonthlyGap = lossEx ? lossEx.e.price - lossEx.a.price / lossMonths : 0;
+const lossBreakEven = lossEx ? breakEvenMonths(lossEx.e.price, lossEx.a.price) : null;
+---
+<Base path="/knowledge/refund/">
+  <p slot="lead">
+    {brands.length} 家品牌里，资料写明可以申请退款的只有 {gSupported.list.length} 家；{gAsk.list.length} 家要联系客服、按订单情况处理，{gNone.list.length} 家写明不退或没有公布正式政策，还有 {gUnknown.list.length} 家没有提到退款。本页逐家列出退款与试用的原文，再说明预付之前要想清楚哪些风险、怎样把可能的损失压到最小。
+  </p>
+
+  <Section title="四类退款表述" id="categories" desc="归类只看资料原文的写法，与本站评估标准中“售后与使用体验”一项采用同一口径。">
+    <ul class="grid gap-3 grid-cols-1 xs:grid-cols-2 lg:grid-cols-4">
+      {groups.map((g) => (
+        <li class="card card-tight min-w-0">
+          <div class="stat">
+            <span class="stat-label"><span class={g.tag}>{g.label}</span></span>
+            <span class="stat-value">{g.list.length} 家</span>
+            <span class="xs muted">{g.rule}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+    <div class="prose mt-6">
+      <p>
+        四类之间的差别，在于条款给了你多少可以引用的依据。“明确支持”只说明可以申请，并不等于全额退：{supportedQualified.length > 0 && supportedQualified.length === gSupported.list.length ? `这 ${gSupported.list.length} 家都同时写了` : `${gSupported.list.length} 家里有 ${supportedQualified.length} 家同时写了`}“以平台指引为准”“请先询问客服”一类的限定，退多少、多久之内能退都没有写出来。
+      </p>
+      <p>
+        “需联系客服或视情况”{askIsLargest ? '是最常见的一类' : '这一类'}，共 {gAsk.list.length} 家。这种写法把决定权交给了客服，你在付款前问到的答复，就是日后唯一能拿出来的依据。{noFixedTerms.length > 0 && <>其中{noFixedTerms.map((x) => `${x.b.display}的原文是“${x.t}”`).join('；')}，说得最直白。</>}
+      </p>
+      <p>
+        “不支持或未公布”包含两种情况：明确写了不退的，以及说没有正式政策的。后者不等于一定不能退，但资料里没有可以直接引用的条款，付款前宜先请客服给出文字答复。资料只字未提退款的 {gUnknown.list.length} 家（{names(gUnknown.list)}），宁可当作不能退来安排：首笔只买一个月，用过之后再决定。
+        {textFacts.length > 0 && `另外，${textFacts.join('，也')}。`}
+      </p>
+    </div>
+  </Section>
+
+  <Section title="各品牌退款与试用原文" id="refund-table" desc="退款与试用两栏均为品牌资料原文，资料没有对应条目的标为“资料未注明”。">
+    <table class="dtable">
+      <caption>{brands.length} 家品牌的退款与试用说明 · 按归类分组，组内按品牌名称排序（不代表推荐顺序）· 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col">退款原文</th><th scope="col">本站归类</th><th scope="col">试用</th></tr>
+      </thead>
+      <tbody>
+        {rows.map(({ b, g }) => (
+          <tr data-brand={b.id}>
+            <td class="lead md:whitespace-nowrap" data-label="品牌"><a href={b.url}>{b.display}</a></td>
+            <td class="small max-md:text-left" data-label="退款原文">{refundOf(b) ?? <span class="muted">资料未注明</span>}</td>
+            <td data-label="本站归类"><span class={g.tag}>{g.label}</span></td>
+            <td class="small max-md:text-left" data-label="试用">{trialOf(b) ?? <span class="muted">资料未注明</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        试用一栏同样值得看：{trialNo.length} 家写明没有免费试用（{names(trialNo)}）{trialOther.length > 0 && `，${trialOther.map((b) => `${b.display}写的是“${trialOf(b)}”`).join('，')}`}，其余 {trialNone.length} 家没有提到。{trialOffered.length === 0 && '没有一家写明提供免费试用，'}所以“先试再买”在这里通常意味着先花钱买一个最短的周期，这也是下文反复建议首笔只买一个月的原因。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="预付之前要想清楚的风险" id="risks">
+    <div class="prose">
+      <h3>长周期：钱先付出去，风险留在后面</h3>
+      <p>
+        年付是把 12 个月的费用一次付清。按各家最低一档计（最低一档列有年付价的 {entryAnnuals.length} 家），年付一次要付 {fmtCNY(minOf(annualPrices))}–{fmtCNY(maxOf(annualPrices))}{maxPrepay && <>；资料里单笔金额最高的是 {maxPrepay.brandName}「{maxPrepay.planName}」{maxPrepay.cycleLabel}，一次 {fmtCNY(maxPrepay.price)}</>}。资料中列出两年付或三年付具体价格的品牌有 {multiYearBrands.size} 家。周期拉得越长，摊到每月的钱一般越少；可一旦中途不想用或用不了，剩下的月份能不能折成钱拿回来，完全取决于上表“退款原文”那一栏。
+      </p>
+      <h3>服务中断或停止运营</h3>
+      <p>
+        预付消费最怕的，是服务在付费期内中断，甚至品牌停止运营。到了那一步，退款条款本身也可能没人执行，消费者很难找到可以追偿的对象。本站的资料只能说明各家承诺了什么，无法预判哪一家会出问题；真正能控制的只有预付金额：周期越短，暴露在这种风险下的钱越少。
+      </p>
+      <h3>规则在付费期内改变</h3>
+      <p>
+        套餐内容、价格和使用方式都可能调整。资料里就有现成的例子：{policy.length} 家品牌写明自 {policyDates.join('、')}起，新订单只能使用品牌自己的客户端{grandfathered.length > 0 && `，其中 ${grandfathered.length} 家注明老用户原有订阅不受影响`}{grandfathered.length < policy.length && (grandfathered.length > 0 ? `，另外 ${policy.length - grandfathered.length} 家没有说明已付费的老用户怎样处理` : '，都没有说明已付费的老用户怎样处理')}。即使某一次调整给老用户留了过渡安排，也不能据此推断下一次会怎样处理；预付的周期越长，碰上调整的机会就越多。
+      </p>
+      {specialGoods.length > 0 && (
+        <>
+          <h3>“特殊商品不退”一类的说法</h3>
+          <p>
+            {specialGoods.map((x) => `${x.b.display}的退款原文是“${x.t}”`).join('；')}。这类说法没有说明哪些商品属于“特殊商品”。在弄清楚之前，宜把你要买的那一项也当作可能不退来对待，付款前直接问客服，并把答复保存下来。
+          </p>
+        </>
+      )}
+    </div>
+  </Section>
+
+  <Section title="降低损失的做法" id="reduce-loss" desc="这些做法不能确保拿回钱，只是把出问题时的损失限制在较小的范围内。">
+    <div class="prose">
+      <ol>
+        <li><strong>首笔只买一个月。</strong>{entries.length} 家品牌的最低一档都能按月购买，月付 {fmtCNY(minOf(entryPrices))}–{fmtCNY(maxOf(entryPrices))}；就算发现不合适，损失也止于这一个月。</li>
+        <li><strong>付款前用文字问清三件事：</strong>能退多少（全额、按比例，还是扣除已用的天数或流量）、多长时间之内可以申请、通过什么渠道申请。{withNumbers.length === 0 && '资料原文里都没有这些数字，只能靠问。'}问到的答复截图保存{writtenReply.length > 0 && <>，{writtenReply.map((x) => x.b.display).join('、')}的原文本身就写着以“客服书面答复”为准</>}。</li>
+        <li><strong>留存订单记录：</strong>订单号、付款凭证，以及下单时套餐页面的截图（价格、流量和条款都在上面）。条款日后修改时，这些是你按原条件交涉的凭据。</li>
+        <li><strong>先买小档，不够再升。</strong>{upgradeDiff.length > 0 && <>{upgradeDiff.map((x) => x.b.display).join('、')}的退款原文提到可以“升级补差价”；其他品牌能否这样做，资料没有写，可以一并问客服。</>}从小档起步，用量不够时再升档，比一开始买大档、用不完又退不了稳妥。</li>
+        <li><strong>别让优惠决定周期。</strong>优惠码和年付折扣都是一次付得越多、省得越多，但省下的钱要以“确定会用满”为前提。优惠码的适用条件见 <a href="/knowledge/discounts/">优惠码与实际支付</a>，年付多久回本见 <a href="/articles/annual-plan-break-even/">年付回本点怎么算</a>。</li>
+        <li><strong>只在品牌自己的渠道付款。</strong>转手出售的订阅和来路不明的“折扣渠道”一旦出问题，品牌不会受理退款，识别方法见 <a href="/knowledge/privacy/">账户隐私与安全</a>。</li>
+      </ol>
+      {lossEx && (
+        <p>
+          用一个例子说明为什么首笔只买一个月。{lossEx.b.display}的退款原文是“{refundOf(lossEx.b)}”，入门档「{lossEx.e.planName}」月付 {fmtCNY(lossEx.e.price)}，年付 {fmtCNY(lossEx.a.price)}，年付折合每月少付 {fmtCNY(lossMonthlyGap, 2)}。假如用了 {USED_MONTHS} 个月就发现不合适：按月买的，不续费即可，花掉的只是这一个月；按年买的，剩下 {lossMonths - USED_MONTHS} 个月按月平均折算约 {fmtCNY(lossUnused, 2)}，能否拿回取决于品牌是否同意。{lossBreakEven != null && `按这两个价格算，要用满 ${lossBreakEven} 个月，年付才比按月购买省钱；`}在确定自己会用这么久之前，每月少付的那点差价不值得用一整年的预付去换。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="本站核实不了的部分" id="limits">
+    <div class="prose">
+      <ul>
+        <li>退款申请实际能否通过、多久到账、按什么比例退，本站没有逐家验证，上表只是资料原文。</li>
+        <li>数据日期 {DATA_DATE} 之后，各家条款是否修改过。</li>
+        <li>结算页或用户协议里是否另有与资料不同的规定。两者不一致时，以你下单当时看到的条款为准，并保存截图。</li>
+        <li>本站不代售套餐，也不介入消费纠纷；售后问题需要直接联系品牌处理。</li>
+      </ul>
+      <p>
+        所以这一页最实际的用途，是让你在付款之前知道该问哪些问题、该保留哪些凭据。如果你发现某家的退款说明已经变化，可以按 <a href="/contact/">联系与纠错</a> 页列出的项目整理更正信息（纠错渠道开通后公布在该页）。
+      </p>
+    </div>
+  </Section>
+</Base>

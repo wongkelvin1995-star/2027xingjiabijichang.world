@@ -1,0 +1,23 @@
+---
+// 性价比分项得分条：未出分的维度明确标注“待可比实测”，不显示虚假总分。<ScoreBars brandId="flyv" />
+import { scoreOf } from '../lib/data.ts';
+import { WEIGHTS } from '../lib/score.ts';
+interface Props { brandId: string; compact?: boolean }
+const { brandId, compact = false } = Astro.props;
+const s = scoreOf(brandId);
+---
+<div class="space-y-2.5" data-score={brandId}>
+  {WEIGHTS.map((w) => {
+    const v = s.dims[w.key];
+    return (
+      <div class="grid grid-cols-[7.5em_1fr_4.5em] items-center gap-3 text-[14px]">
+        <span class="text-navy">{w.label}</span>
+        {v != null ? <span class="bar" role="img" aria-label={`${w.label} ${v} / ${w.max}`}><span style={`width:${(v / w.max) * 100}%`}></span></span> : <span class="xs muted">待可比实测，暂不出分</span>}
+        <span class="num text-right">{v != null ? <><strong class="text-navy">{v}</strong><span class="muted"> / {w.max}</span></> : <span class="muted">— / {w.max}</span>}</span>
+      </div>
+    );
+  })}
+  <p class:list={['pt-2 border-t border-line text-[15px]', compact && 'small']}>
+    已评 {s.ratedMax} 分中得 <strong class="text-navy num">{s.ratedTotal}</strong> 分{s.total == null && <span class="muted">（{s.missing.join('、')}尚无可比数据，不生成 100 分制总分）</span>}
+  </p>
+</div>

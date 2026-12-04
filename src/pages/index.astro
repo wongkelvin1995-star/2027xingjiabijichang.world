@@ -1,0 +1,683 @@
+---
+// 首页：年度编辑推荐 TOP 榜 + 数据榜 + 价格 / 预算 / 人群 / 工具 / 实测 / 文章入口。
+// 所有数字均在本 frontmatter 中由 data.ts / pricing.ts 计算，模板里不写数值字面量。
+import { getCollection } from 'astro:content';
+import Base from '../layouts/Base.astro';
+import Section from '../components/Section.astro';
+import OfferTable from '../components/OfferTable.astro';
+import Faq from '../components/Faq.astro';
+import ClientData from '../components/ClientData.astro';
+import BudgetFinder from '../components/tools/BudgetFinder.astro';
+import CostCalculator from '../components/tools/CostCalculator.astro';
+import { brands, summaries, offers, regularOffers, offersOf, byBand, discounts, benchmarks, getBrand, priceHistory, stats, benchmarkKindLabel, brandFacts, discountOf, benchmarksOf, DATA_DATE, type OfferRow, type Benchmark } from '../lib/data.ts';
+import { BUDGET_BANDS, CYCLES, USAGE_RATES, savingVsMonthly, breakEvenMonths, effectiveCostPerGB, estimateMonthlyGB, fmtCNY, fmtPerGB, fmtGB, fmtPct, round, type BudgetBand } from '../lib/pricing.ts';
+import { WEIGHTS, MAINSTREAM_GB } from '../lib/score.ts';
+import { meta, SITE } from '../lib/site.ts';
+
+const m = meta('/');
+const YEAR_MONTHS = CYCLES.find((c) => c.key === 'annual')?.months ?? 12;
+
+// ---------- 05 年度编辑推荐（brands 顺序即站方编辑顺序） ----------
+const top20 = summaries.map((s, i) => ({
+  rank: i + 1,
+  id: s.brand.id,
+  name: s.brand.display,
+  url: s.brand.url,
+  entryPrice: s.entry?.price ?? null,
+  entryPlan: s.entry?.planName ?? null,
+  entryGB: s.entry?.monthlyGB ?? null,
+  minPerGB: s.minPerGB?.perGB ?? null,
+  minPerGBFrom: s.minPerGB ? `${s.minPerGB.planName} · ${s.minPerGB.cycleLabel}` : null,
+  year: s.cheapestYear,
+  nodes: s.brand.network.nodeCount != null ? `${s.brand.network.nodeCount}${s.brand.network.nodeCountPlus ? '+' : ''}` : '未注明',
+  hasBenchmark: s.hasBenchmark,
+}));
+const itemList = {
+  '@context': 'https://schema.org',
+  '@type': 'ItemList',
+  name: `${SITE.name}年度编辑推荐（站方指定顺序，非数据排名）`,
+  numberOfItems: top20.length,
+  itemListElement: top20.map((r) => ({ '@type': 'ListItem', position: r.rank, name: r.name, url: `${SITE.url}${r.url}` })),
+};
+// ---------- 05a 编辑推荐前 PICKS 位的入选理由：每条理由都由资料计算，比较基准是全部品牌的中位数 ----------
+const PICKS = 9;
+const BIG_TIER_GB = 1000;
+const medianOf = (v: number[]): number | null => {
+  const s = [...v].sort((a, b) => a - b);
+  const k = Math.floor(s.length / 2);
+  return s.length === 0 ? null : s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
+};
+const medEntry = medianOf(summaries.flatMap((s) => (s.entry ? [s.entry.price] : [])));
+const medPerGB = medianOf(summaries.flatMap((s) => (s.minPerGB?.perGB != null ? [s.minPerGB.perGB] : [])));
+const medYear = medianOf(summaries.flatMap((s) => (s.cheapestYear ? [s.cheapestYear.cost] : [])));
+// 读者视角的解读：不逐家罗列，而是按“哪一笔账算得过来”把前 PICKS 位归组，组内数字全部由资料计算
+const N_BRANDS = summaries.length;
+const cny = (n: number) => fmtCNY(n);
+const lowPct = (v: number, med: number) => fmtPct((med - v) / med);
+const pickList = summaries.slice(0, PICKS);
+const byEntry = pickList.filter((s) => s.entry && medEntry != null && s.entry.price <= medEntry).sort((a, b) => a.entry!.price - b.entry!.price);
+const byGB = pickList.filter((s) => s.minPerGB?.perGB != null && medPerGB != null && s.minPerGB.perGB <= medPerGB).sort((a, b) => a.minPerGB!.perGB! - b.minPerGB!.perGB!);
+const byYear = pickList.filter((s) => s.cheapestYear && medYear != null && s.cheapestYear.cost <= medYear).sort((a, b) => a.cheapestYear!.cost - b.cheapestYear!.cost);
+const priceIds = new Set([...byEntry, ...byGB, ...byYear].map((s) => s.brand.id));
+const byFit = pickList.filter((s) => !priceIds.has(s.brand.id));
+const datedCountOf = (id: string) => benchmarksOf(id).filter((t) => !t.pending && t.testDate).length;
+// 大流量档单价是入门档的几成：取比例最低的一家做例子
+const gbExample = byGB
+  .flatMap((s) => (s.entry?.perGB && s.minPerGB?.perGB != null && s.minPerGB.offerId !== s.entry.offerId ? [{ s, ratio: s.minPerGB.perGB / s.entry.perGB }] : []))
+  .sort((a, b) => a.ratio - b.ratio)[0];
+// 入门档改年付：省下的比例与回本月数的范围
+const yearly = pickList.flatMap((s) => {
+  const e = s.entry;
+  const y = e ? offersOf(s.brand.id).find((o) => o.planId === e.planId && o.cycle === 'annual') : undefined;
+  if (!e || !y) return [];
+  const r = savingVsMonthly(e.price, y.price, YEAR_MONTHS).ratio;
+  const be = breakEvenMonths(e.price, y.price);
+  return r > 0 && be != null ? [{ r, be }] : [];
+});
+const span = (v: number[], fmt: (n: number) => string) => {
+  const lo = fmt(Math.min(...v)), hi = fmt(Math.max(...v));
+  return lo === hi ? lo : `${lo}～${hi}`;
+};
+const bigTierCount = pickList.filter((s) => s.maxMonthlyGB != null && s.maxMonthlyGB >= BIG_TIER_GB).length;
+const testedCount = pickList.filter((s) => datedCountOf(s.brand.id) > 0).length;
+const noRefund = pickList.filter((s) => ['none', 'unknown'].includes(brandFacts(s.brand).refund));
+const noThird = pickList.filter((s) => brandFacts(s.brand).thirdParty === 'no');
+
+// 表注：各品牌的最低每 GB 成本来自哪类付款周期（随数据计算）
+const withMinPerGB = summaries.filter((s) => s.minPerGB != null);
+const minPerGBLong = withMinPerGB.filter((s) => s.minPerGB?.cycle !== 'monthly').length;
+
+// ---------- 06 综合数据榜（按已评维度得分合计排序） ----------
+const DATA_TOP = 10;
+const refScore = summaries[0].score;
+const ratedDims = WEIGHTS.filter((w) => refScore.dims[w.key] != null);
+const FULL_SCORE = WEIGHTS.reduce((sum, w) => sum + w.max, 0);
+const dataRank = [...summaries]
+  .sort((a, b) => b.score.ratedTotal - a.score.ratedTotal || (a.entry?.price ?? Infinity) - (b.entry?.price ?? Infinity))
+  .slice(0, DATA_TOP);
+
+// ---------- 07 / 08 / 13–16 报价切片 ----------
+const BIG_GB = 1000;
+const monthly = regularOffers.filter((o) => o.cycle === 'monthly');
+const nearMainstream: OfferRow[] = brands.flatMap((b) => {
+  const c = offersOf(b.id).filter((o) => o.type === 'cycle' && !o.limited && o.cycle === 'monthly' && o.monthlyGB != null);
+  if (!c.length) return [];
+  return [c.reduce((best, o) => (Math.abs(o.monthlyGB! - MAINSTREAM_GB) < Math.abs(best.monthlyGB! - MAINSTREAM_GB) ? o : best))];
+});
+const nearGB = nearMainstream.flatMap((o) => (o.monthlyGB != null ? [o.monthlyGB] : []));
+
+/** 取排序后的前 n 条，但不拆开并列的报价：第 n 条与下一条并列时，这一组整体不列出并记下条数（整组排在最前时则整组列出）。 */
+interface TopN { rows: OfferRow[]; cut: number; cutAt: OfferRow | null }
+function topN(sorted: OfferRow[], n: number, same: (a: OfferRow, b: OfferRow) => boolean): TopN {
+  if (sorted.length <= n || !same(sorted[n - 1], sorted[n])) return { rows: sorted.slice(0, n), cut: 0, cutAt: null };
+  const last = sorted[n - 1];
+  const start = sorted.findIndex((x) => same(x, last));
+  const group = sorted.filter((x) => same(x, last)).length;
+  return start === 0 ? { rows: sorted.slice(0, group), cut: 0, cutAt: null } : { rows: sorted.slice(0, start), cut: group, cutAt: last };
+}
+const samePrice = (a: OfferRow, b: OfferRow) => a.price === b.price;
+const samePerGB = (a: OfferRow, b: OfferRow) => a.perGB === b.perGB;
+const tieNote = (t: TopN, fmt: (o: OfferRow) => string) => (t.cutAt ? `；另有 ${t.cut} 条同为 ${fmt(t.cutAt)}，未列出` : '');
+
+const monthlyByPrice = [...monthly].sort((a, b) => a.price - b.price || (a.perGB ?? Infinity) - (b.perGB ?? Infinity));
+const lowestMonthly = topN(monthlyByPrice, 8, (a, b) => samePrice(a, b) && samePerGB(a, b));
+const monthlyByPerGB = monthly.filter((o) => o.perGB != null).sort((a, b) => a.perGB! - b.perGB!);
+const valueMonthly = topN(monthlyByPerGB, 6, samePerGB);
+const annualCheapest = topN(regularOffers.filter((o) => o.cycle === 'annual').sort((a, b) => a.price - b.price), 6, samePrice);
+// 不限时流量包直接按类型从全部报价中取（名称里的“不限时”不应被当作限时活动档排除）
+const nonExpiringAll = offers.filter((o) => o.type === 'non-expiring' && o.perGB != null).sort((a, b) => a.perGB! - b.perGB!);
+const nonExpiring = topN(nonExpiringAll, 6, samePerGB);
+const bigAll = monthly.filter((o) => o.monthlyGB != null && o.monthlyGB >= BIG_GB && o.perGB != null).sort((a, b) => a.perGB! - b.perGB!);
+const bigTraffic = topN(bigAll, 6, samePerGB);
+
+// ---------- 09–12 预算区间 ----------
+// 区间说明由数据生成（周期构成、品牌数、流量范围）；每段末尾“适合谁”一句是编辑建议
+const BAND_FIT: Record<BudgetBand, string> = {
+  'under-10': '适合用量很小、确定会用满一年的人。',
+  '10-20': '适合日常浏览加少量视频。',
+  '20-50': '可在相近流量档内比较不同品牌与周期的折合月费。',
+  '50-plus': '适合多设备共享或长时间高清视频，购买前建议先估算用量。',
+};
+const entryPlanIds = new Set(summaries.flatMap((s) => (s.entry ? [s.entry.planId] : [])));
+const sameCents = (a: number, b: number) => round(a, 2) === round(b, 2);
+// 折合月费按显示精度（分）比较；同一折合月费时，每 GB 成本低者在前（数据字段，不用编辑顺序决定并列）
+const pmKey = (o: OfferRow) => (o.perMonth == null ? Infinity : round(o.perMonth, 2));
+const bandLists = BUDGET_BANDS.map((b) => ({
+  b,
+  list: byBand(b.key).sort((x, y) => pmKey(x) - pmKey(y) || (x.perGB ?? Infinity) - (y.perGB ?? Infinity)),
+}));
+const maxBandCount = Math.max(...bandLists.map((x) => x.list.length));
+const largestBandUnique = bandLists.filter((x) => x.list.length === maxBandCount).length === 1;
+const describeBand = (key: BudgetBand, list: OfferRow[]): string => {
+  if (list.length === 0) return '当前数据中没有落在这个区间的常规报价。';
+  const monthlyN = list.filter((o) => o.cycle === 'monthly').length;
+  const longN = list.length - monthlyN;
+  const monthlyBrandN = new Set(list.filter((o) => o.cycle === 'monthly').map((o) => o.brandId)).size;
+  const entryN = list.filter((o) => entryPlanIds.has(o.planId)).length;
+  const gbs = list.flatMap((o) => (o.monthlyGB != null ? [o.monthlyGB] : []));
+  const parts: string[] = [];
+  if (list.every((o) => o.type === 'annual-small' && o.cycle === 'annual')) parts.push('全部是年付小包，需一次付清全年费用');
+  else if (monthlyN === 0) parts.push('全部需要一次付清季付及以上的整期费用');
+  else if (longN === 0) parts.push(`全部是月付（${monthlyBrandN} 家品牌）`);
+  else parts.push(`月付 ${monthlyN} 条（${monthlyBrandN} 家品牌）、季付及以上 ${longN} 条`);
+  if (entryN * 2 >= list.length) parts.push(entryN === list.length ? '全部来自各品牌的入门档' : `以各品牌的入门档为主（${entryN} 条）`);
+  if (gbs.length) {
+    const lo = Math.min(...gbs);
+    const hi = Math.max(...gbs);
+    parts.push(lo === hi ? `每月流量均为 ${fmtGB(lo)}` : `每月流量 ${fmtGB(lo)}–${fmtGB(hi)}`);
+  }
+  const lead = list.length === maxBandCount && largestBandUnique ? '这是报价条数最多的区间：' : '';
+  return `${lead}${parts.join('，')}。${BAND_FIT[key]}`;
+};
+const bands = bandLists.map(({ b, list }) => {
+  const cheapest = list[0] ?? null;
+  const minPM = cheapest?.perMonth ?? null;
+  const tied = minPM != null ? list.filter((o) => o.perMonth != null && sameCents(o.perMonth, minPM)).length : 0;
+  return { ...b, count: list.length, cheapest, tied, note: describeBand(b.key, list) };
+});
+const under10 = byBand('under-10');
+const under10Monthly = under10.filter((o) => o.cycle === 'monthly').length;
+const under10Cycles = [...new Set(under10.map((o) => o.cycleLabel))].join('、');
+const under10MinPay = under10.length ? Math.min(...under10.map((o) => o.price)) : null;
+const minMonthlyPay = monthlyByPrice[0] ?? null;
+// 限时活动档不进入常规比较；它的月付若更低，文中注明口径
+const limitedMonthlyMin = offers.filter((o) => o.limited && o.cycle === 'monthly').sort((a, b) => a.price - b.price)[0] ?? null;
+const limitedCheaper = limitedMonthlyMin != null && minMonthlyPay != null && limitedMonthlyMin.price < minMonthlyPay.price;
+
+// ---------- 正文示例：最低月付 vs 最低单价（均为常规月付；并列时如实说明） ----------
+const minMonthlyPrice = minMonthlyPay?.price ?? null;
+const cheapestM = monthlyByPrice.find((o) => o.price === minMonthlyPrice && o.totalGB != null && o.perGB != null) ?? null;
+const cheapestTies = minMonthlyPrice == null ? 0 : monthly.filter((o) => o.price === minMonthlyPrice).length;
+const bestUnitM = monthlyByPerGB[0] ?? null;
+const bestUnitTies = bestUnitM ? monthlyByPerGB.filter((o) => o.perGB === bestUnitM.perGB).length : 0;
+const unitExample = cheapestM && bestUnitM
+  ? `拿当前数据举例：${cheapestTies > 1
+    ? `常规月付里金额最低的是 ${fmtCNY(cheapestM.price)}，共 ${cheapestTies} 条，其中流量最多的是${cheapestM.brandName}「${cheapestM.planName}」，含 ${fmtGB(cheapestM.monthlyGB)}，名义单价 ${fmtPerGB(cheapestM.perGB)}`
+    : `常规月付里金额最低的是${cheapestM.brandName}「${cheapestM.planName}」，${fmtCNY(cheapestM.price)} 含 ${fmtGB(cheapestM.monthlyGB)}，名义单价 ${fmtPerGB(cheapestM.perGB)}`
+  }；同样在常规月付里，每 GB 成本最低的${bestUnitTies > 1 ? `有 ${bestUnitTies} 条并列，其中之一是` : '是'}${bestUnitM.brandName}「${bestUnitM.planName}」，${fmtCNY(bestUnitM.price)} 含 ${fmtGB(bestUnitM.monthlyGB)}，单价 ${fmtPerGB(bestUnitM.perGB)}。`
+  : null;
+const HALF = 0.5;
+const cheapestHalfUse = cheapestM ? effectiveCostPerGB(cheapestM.price, cheapestM.totalGB!, cheapestM.totalGB! * HALF) : null;
+// 该品牌资料是否写明“未用完的流量不结转”
+const cheapestNoCarry = cheapestM ? getBrand(cheapestM.brandId).trafficRules.some((r) => /不结转/.test(r)) : false;
+
+// ---------- 24 月付与年付示例（编辑顺序中首个同时有月付与年付、且年付确实更省的入门档） ----------
+let payExample: { name: string; plan: string; monthlyPrice: number; annualPrice: number; months: number; base: number; saved: number; ratio: number; breakEven: number | null } | null = null;
+for (const s of summaries) {
+  if (!s.entry) continue;
+  const a = offersOf(s.brand.id).find((o) => o.planId === s.entry!.planId && o.cycle === 'annual');
+  if (!a || a.months == null || !(a.price < s.entry.price * a.months)) continue;
+  const sv = savingVsMonthly(s.entry.price, a.price, a.months);
+  payExample = { name: s.brand.display, plan: s.entry.planName, monthlyPrice: s.entry.price, annualPrice: a.price, months: a.months, base: s.entry.price * a.months, saved: sv.saved, ratio: sv.ratio, breakEven: breakEvenMonths(s.entry.price, a.price) };
+  break;
+}
+
+// ---------- 17–21 人群卡片 ----------
+const rate = (key: string) => USAGE_RATES.find((r) => r.key === key);
+const LIGHT_HOURS = 2;
+const HEAVY_HOURS = 3;
+const lightGB = estimateMonthlyGB({ web: LIGHT_HOURS });
+const heavyGB = estimateMonthlyGB({ v1080: HEAVY_HOURS });
+const annualSmall = regularOffers.filter((o) => o.type === 'annual-small' && o.cycle === 'annual').sort((a, b) => a.price - b.price);
+const annualSmallMin = annualSmall[0] ?? null;
+const annualSmallGB = annualSmall.flatMap((o) => (o.monthlyGB != null ? [o.monthlyGB] : []));
+const smallestMonthly = monthly.filter((o) => o.monthlyGB != null).sort((a, b) => a.monthlyGB! - b.monthlyGB!)[0] ?? null;
+const bigBrandCount = new Set(bigAll.map((o) => o.brandId)).size;
+const noBenchmarkCount = stats.brands - stats.brandsWithBenchmark;
+const entryBrandCount = summaries.filter((s) => s.entry).length;
+const audiences = [
+  {
+    title: '新手：先买一个月',
+    url: '/beginners/',
+    link: '新手入门',
+    text: `首次购买不必急着选长周期。${entryBrandCount === stats.brands ? `收录的 ${stats.brands} 家品牌都有常规月付档` : `${stats.brands} 家品牌中有 ${entryBrandCount} 家提供常规月付档`}，入门月付从 ${fmtCNY(stats.minEntryMonthly)} 起，中位数为 ${fmtCNY(stats.medianEntryMonthly)}。先用一个月确认客户端、设备数和客服响应是否合意，再考虑季付或年付。`,
+  },
+  {
+    title: '学生：预算固定，看全年总支出',
+    url: '/users/students/',
+    link: '学生用户指南',
+    text: annualSmallMin
+      ? `资料中共有 ${annualSmall.length} 条年付小包报价，一次付清 ${fmtCNY(annualSmallMin.price)} 起，折合 ${fmtCNY(annualSmallMin.perMonth, 2)}/月${annualSmallGB.length ? `，每月流量 ${fmtGB(Math.min(...annualSmallGB))}–${fmtGB(Math.max(...annualSmallGB))}` : ''}。总价低，但要预付全年，适合用量稳定、以查资料和学习工具为主的人。`
+      : '学生预算通常固定，建议以全年总支出而不是单月价格来比较，并确认每月流量够不够用。',
+  },
+  {
+    title: '小众品牌：资料少，更要核对条款',
+    url: '/users/niche/',
+    link: '小众品牌研究',
+    text: `公开资料越少，下单前需要自己核实的就越多。${noBenchmarkCount > 0 ? `以实测为例，${stats.brands} 家品牌中有 ${noBenchmarkCount} 家暂时没有任何实测记录，本站只整理它们公开的套餐、服务条款与品牌自述的网络资料，不做网络表现上的判断。` : ''}考虑公开资料较少的品牌时，建议从月付起步，并重点核对退款与流量重置规则。`,
+  },
+  {
+    title: '轻度使用：别为用不到的流量付费',
+    url: '/users/light/',
+    link: '轻度用户指南',
+    text: `按每天 ${LIGHT_HOURS} 小时${rate('web')?.label ?? '网页浏览'}估算，一个月约 ${fmtGB(lightGB)}。${smallestMonthly ? `而数据中流量最少的常规月付档也有 ${fmtGB(smallestMonthly.monthlyGB)}/月。` : ''}这类用量下，名义每 GB 单价意义不大，实付总额和有效期更值得关注。`,
+  },
+  {
+    title: '高频与大流量：单价优先',
+    url: '/users/heavy/',
+    link: '大流量用户指南',
+    text: `每天 ${HEAVY_HOURS} 小时 ${rate('v1080')?.label ?? '1080p 视频'}约需 ${fmtGB(heavyGB)}/月，多人共享或更高清晰度会成倍增加。${bigBrandCount} 家品牌提供每月 ${fmtGB(BIG_GB)} 及以上的月付档，这时每 GB 成本和是否限速比入门价更关键。`,
+  },
+];
+
+// ---------- 26 最近实测（按测试日期倒序，不构成名次） ----------
+const reading = (t: Benchmark): string => {
+  if (t.summary && t.summary.avgMs != null) {
+    return `当次测试 ${t.summary.nodes ?? '—'} 个节点，响应率 ${t.summary.responseRate ?? '—'}%，平均延迟 ${t.summary.avgMs} ms（不含超时），范围 ${t.summary.minMs ?? '—'}–${t.summary.maxMs ?? '—'} ms。`;
+  }
+  if (t.speed) return `当次读数：下载 ${t.speed.downloadMbps} Mbps，上传 ${t.speed.uploadMbps} Mbps，延迟 ${t.speed.latencyMs} ms。`;
+  if (t.regionSpeeds.length) return `记录了 ${t.regionSpeeds.length} 个地区的读数，明细见实测档案。`;
+  return t.disclaimer ? `${(t.lines[0] ?? t.label).replace(/。$/, '')}。${t.disclaimer.replace(/。$/, '')}。` : (t.lines[0] ?? t.label);
+};
+const LATEST_N = 3;
+const datedTests = benchmarks.filter((t) => !t.pending && t.testDate).sort((a, b) => b.testDate!.localeCompare(a.testDate!));
+const latestTests = datedTests.slice(0, LATEST_N).map((t) => ({
+  t,
+  brand: getBrand(t.brandId),
+  date: t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate!,
+  text: reading(t),
+}));
+// 截取处若有同一开始日期的记录未列出，如实说明（同日期按资料中的排列取前几条，不构成名次）
+const cutoffDate = latestTests.length ? latestTests[latestTests.length - 1].t.testDate : null;
+const cutoffTotal = cutoffDate ? datedTests.filter((t) => t.testDate === cutoffDate).length : 0;
+const cutoffShown = cutoffDate ? latestTests.filter(({ t }) => t.testDate === cutoffDate).length : 0;
+const latestDesc = `按测试开始日期取最近 ${latestTests.length} 条记录${cutoffTotal > cutoffShown ? `（测试开始日期为 ${cutoffDate} 的记录共 ${cutoffTotal} 条，这里按资料中的排列取前 ${cutoffShown} 条，其余见全部实测档案）` : ''}。每条都标明来源类型、日期与时段；排列先后不代表名次。`;
+const panels = benchmarks.filter((t) => !t.pending && t.kind === 'latency-panel');
+const panelCount = panels.length;
+const panelSlots = new Set(panels.map((t) => t.testTime ?? '')).size;
+
+// ---------- 28 价格快照 ----------
+const snapshotDates = priceHistory.snapshots.map((s) => s.date);
+
+// ---------- 29 优惠码 ----------
+// 按编辑顺序列出（discounts.json 自身的排列与编辑顺序不同）
+const codes = discounts.map((d) => ({ d, brand: getBrand(d.brandId) })).sort((a, b) => a.brand.order - b.brand.order);
+const codesNoRate = discounts.filter((d) => d.rate == null).length;
+
+// ---------- 30 文章 ----------
+const posts = (await getCollection('articles'))
+  .filter((a) => !a.data.draft)
+  .sort((a, b) => b.data.publishDate.localeCompare(a.data.publishDate))
+  .slice(0, 6);
+
+const statItems = [
+  { v: String(stats.brands), l: '收录品牌' },
+  { v: String(stats.plans), l: '套餐档位' },
+  { v: String(stats.offers), l: '可购买报价（套餐 × 周期）' },
+  { v: String(stats.discounts), l: '优惠码' },
+  { v: String(stats.benchmarks), l: `实测记录（${stats.brandsWithBenchmark} 家品牌）` },
+  { v: fmtCNY(stats.minEntryMonthly), l: '入门月付最低值' },
+  { v: fmtCNY(stats.medianEntryMonthly), l: '入门月付中位数' },
+];
+const infoCards = [
+  { url: '/data-sources/', title: '数据来源', text: '每家品牌的资料文件、实测图片的来源类型，以及导入时需要人工核对的条目和本站的处理办法。' },
+  { url: '/methodology/', title: '评估标准', text: `各评分维度的权重、固定锚点与计算公式${refScore.missing.length ? `，以及${refScore.missing.join('、')}暂不出分的原因` : ''}。` },
+  { url: '/disclosure/', title: '利益披露', text: '本站含推广链接。编辑推荐顺序由站方指定，这一点会在每个相关位置标明。' },
+  { url: '/about/', title: '关于本站', text: '站点定位、编辑原则与更新方式；发现资料与品牌结算页不一致时，可先按说明整理更正信息。' },
+];
+---
+<Base path="/" hero={false} schema={[itemList]}>
+  <ClientData />
+
+  <!-- 03 Hero + 02 搜索 + 04 数据条 -->
+  <div class="bg-white border-b border-line">
+    <div class="wrap py-6 md:py-8">
+      <div class="grid12 items-end">
+        <div class="col-span-12 lg:col-span-8 min-w-0">
+          <p class="small font-semibold text-emerald-700 mb-1">{SITE.slogan}</p>
+          <h1>{m.h1}</h1>
+          <p class="mt-3 max-w-[76ch] text-[16px] md:text-[17px] leading-[1.8]">
+            本站把“性价比机场”当作一个可以算清楚的消费问题：面向 2027 年度的选购，把各品牌在售套餐的价格、每 GB 成本、不同人群的用量需求、品牌服务条款和带日期的网络实测，整理成可以互相核对的表格与工具。
+            这份 2027 性价比机场榜单不以价格高低论结果，而是帮你判断哪一档套餐与自己的预算和用量更匹配。
+          </p>
+          <p class="xs muted mt-2">数据更新：<time datetime={DATA_DATE}>{DATA_DATE}</time>（北京时间）· 价格单位人民币 · <a href="/data-sources/">数据来源</a> · <a href="/disclosure/">利益披露</a></p>
+        </div>
+        <div class="col-span-12 lg:col-span-4 flex flex-wrap gap-2 lg:justify-end">
+          <button type="button" data-search-open aria-haspopup="dialog" class="btn btn-navy grow sm:grow-0">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+            搜索品牌 / 套餐 / 价格
+          </button>
+          <a href="#top20" class="btn btn-primary grow sm:grow-0">看 TOP {top20.length} 榜单</a>
+          <a href="/guide/#match" class="btn btn-ghost grow sm:grow-0">按需求匹配</a>
+        </div>
+      </div>
+      <dl class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-x-4 gap-y-3 mt-5 pt-4 border-t border-line" aria-label="站点数据概况">
+        {statItems.map((s) => (
+          <div class="stat flex-col-reverse min-w-0"><dt class="stat-label">{s.l}</dt><dd class="stat-value">{s.v}</dd></div>
+        ))}
+      </dl>
+    </div>
+  </div>
+
+  <!-- 05 年度编辑推荐 -->
+  <Section title={`2027 性价比机场年度编辑推荐 TOP ${top20.length}`} id="top20" desc="下表的先后顺序是站方指定的编辑推荐顺序，非数据排名；表内的数字则全部取自或算自各品牌公开的资料，可逐项核对。">
+    <a slot="action" href="/brands/" class="small">全部品牌资料 →</a>
+    <p class="callout callout-warn mb-4">
+      <strong>编辑推荐 ≠ 数据排名。</strong>本榜顺序由站方编辑指定，且本站含推广链接，详见 <a href="/disclosure/">利益披露</a>。想看只按数据字段排序的结果，请看下方的综合数据榜与 <a href="/ranking/">分类排行榜</a>；评分方法见 <a href="/methodology/">评估标准</a>。
+    </p>
+    <div class="prose mb-4 max-w-none">
+      <h3 id="what-is-value">什么样的机场算“性价比机场”</h3>
+      <p>性价比机场不等于标价最低的机场。同样每月花几十元，有的套餐流量够用、单价低、条款写得清楚，有的则要预付一整年、流量用不完或售后说不清。本站判断性价比看四件事：<strong>实际要付多少钱</strong>（入门月付与维持一年的最低实付）、<strong>每 GB 流量花多少钱</strong>、<strong>档位能不能贴合自己的用量</strong>，以及<strong>线路、设备、退款等条件是否写明</strong>。</p>
+      <h3 id="why-value">站在读者的角度：这 {pickList.length} 家为什么算性价比</h3>
+      <p>如果把「{SITE.name} 2027」整理的 {N_BRANDS} 家资料从头翻一遍，会发现编辑推荐靠前的这 {pickList.length} 家并不是每一项都最便宜，而是各自至少有一笔账算得过来。本站拿 {N_BRANDS} 家的中位数当尺子：入门月付 {medEntry != null ? cny(medEntry) : '资料未注明'}、每 GB 成本 {medPerGB != null ? fmtPerGB(medPerGB) : '资料未注明'}、维持一年 {medYear != null ? cny(medYear) : '资料未注明'}（数据日期 {DATA_DATE}）。中位数意味着一半品牌比它便宜、一半比它贵，所以“不高于中位数”只说明在本站收录范围里价格偏低，不代表全市场最低。</p>
+      {byEntry.length > 0 && medEntry != null && (
+        <p>先看门槛。{byEntry.map((s, i) => <Fragment>{i > 0 && '、'}<a href={s.brand.url}>{s.brand.display}</a>（{cny(s.entry!.price)}）</Fragment>)}的入门月付都不高于中位数{byEntry[0].entry!.price < medEntry && <Fragment>，其中{byEntry[0].brand.display}比中位数低约 {lowPct(byEntry[0].entry!.price, medEntry)}</Fragment>}。对只想先用一个月试试线路的读者，这是花钱最少的入口。</p>
+      )}
+      {byGB.length > 0 && medPerGB != null && (
+        <p>再看大流量。{byGB.map((s, i) => <Fragment>{i > 0 && '、'}<a href={s.brand.url}>{s.brand.display}</a>（{fmtPerGB(s.minPerGB!.perGB)}）</Fragment>)}的每 GB 成本不高于中位数。{gbExample && <Fragment>以{gbExample.s.brand.display}为例，换到「{gbExample.s.minPerGB!.planName}」{gbExample.s.minPerGB!.cycleLabel}后，每 GB 单价只有它入门档的 {fmtPct(gbExample.ratio)}；代价是要一次付 {cny(gbExample.s.minPerGB!.price)}，流量用不完同样算进成本。</Fragment>}</p>
+      )}
+      {byYear.length > 0 && (
+        <p>只打算用一年的读者，可以看{byYear.map((s, i) => <Fragment>{i > 0 && '、'}<a href={s.brand.url}>{s.brand.display}</a>（{cny(s.cheapestYear!.cost)}）</Fragment>)}：它们维持一年的最低实付不高于中位数{yearly.length > 0 && <Fragment>。另外，在这 {pickList.length} 家里，把入门档从月付改成年付，能比连续按月付 {YEAR_MONTHS} 个月省下 {span(yearly.map((y) => y.r), fmtPct)}，但按月付到第 {span(yearly.map((y) => y.be), String)} 个月累计就达到年付价，确定能用满再一次付清</Fragment>}。</p>
+      )}
+      <p>{byFit.length > 0 && <Fragment>{byFit.map((s, i) => <Fragment>{i > 0 && '、'}<a href={s.brand.url}>{s.brand.display}</a>{s.maxMonthlyGB != null && `（最高每月 ${fmtGB(s.maxMonthlyGB)}，本站收录 ${datedCountOf(s.brand.id)} 条带日期的实测）`}</Fragment>)}的价格在中位数附近，入选更多是因为档位和实测资料比较完整。</Fragment>}整体来看，{pickList.length} 家里有 {bigTierCount} 家最高档每月达到 {fmtGB(BIG_TIER_GB)} 以上，用量变大时在同一品牌里也有对应档位；{testedCount} 家有本站收录的带日期实测记录，可以在品牌页核对来源与时段。</p>
+      <p>当然，性价比不只看价格。{noRefund.length > 0 && <Fragment>{noRefund.map((s) => s.brand.display).join('、')}的资料没有写明正式的退款政策（长周期付款前先问清客服），</Fragment>}{noThird.length > 0 && <Fragment>{noThird.map((s) => s.brand.display).join('、')}的资料对第三方客户端写的是不支持或不推荐，</Fragment>}实测也只是单次、特定时段的读数。所以读完这份榜单，比较实用的理解是：<strong>在自己真正会用到的那一笔账上比中位数便宜，同时条款写得清楚</strong>，这样的机场才算性价比。具体套餐可以点进各品牌页查看，再用 <a href="/calculator/">费用计算器</a> 按自己的用量算一遍。</p>
+    </div>
+    <table class="dtable" id="top20-table">
+      <caption>年度编辑推荐（站方指定顺序，非数据排名）· 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">编辑推荐序 / 品牌</th>
+          <th scope="col" class="n">入门月付</th>
+          <th scope="col" class="n">该档月流量</th>
+          <th scope="col" class="n">最低每GB成本</th>
+          <th scope="col" class="n">维持一年最低实付</th>
+          <th scope="col" class="n">节点数</th>
+          <th scope="col">实测</th>
+          <th scope="col">资料</th>
+        </tr>
+      </thead>
+      <tbody>
+        {top20.map((r) => (
+          <tr data-brand={r.id}>
+            <td class="lead" data-label="品牌">
+              <span class="tag num mr-2" aria-label={`编辑推荐第 ${r.rank} 位`}>{r.rank}</span><a href={r.url}>{r.name}</a>
+            </td>
+            <td class="n" data-label="入门月付">
+              {r.entryPrice != null ? <><span class="price">{fmtCNY(r.entryPrice)}</span><span class="xs muted block">{r.entryPlan}</span></> : <span class="muted">资料未注明</span>}
+            </td>
+            <td class="n" data-label="该档月流量">{r.entryGB != null ? fmtGB(r.entryGB) : '—'}</td>
+            <td class="n" data-label="最低每GB成本">
+              {r.minPerGB != null ? <>{fmtPerGB(r.minPerGB)}<span class="xs muted block">{r.minPerGBFrom}</span></> : '—'}
+            </td>
+            <td class="n" data-label="维持一年最低实付">
+              {r.year ? <>{fmtCNY(r.year.cost)}<span class="xs muted block">{r.year.name}</span></> : '—'}
+            </td>
+            <td class="n" data-label="节点数">{r.nodes}</td>
+            <td data-label="实测">{r.hasBenchmark ? <span class="tag tag-emerald">有实测记录</span> : <span class="tag">暂无实测</span>}</td>
+            <td data-label="资料"><a href={r.url}>套餐与条款</a></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="xs muted mt-3">入门月付指常规周期套餐中金额最低的月付档；最低每 GB 成本取常规周期套餐全部付款周期中的最低值{withMinPerGB.length > 0 && (minPerGBLong === withMinPerGB.length ? `，${withMinPerGB.length} 家全部来自季付及以上的长周期` : `，${withMinPerGB.length} 家中有 ${minPerGBLong} 家来自季付及以上的长周期`)}；“维持一年最低实付”在年付小包、常规年付与连续 {YEAR_MONTHS} 个月最低月付三者中取最小。节点数为品牌资料所载，带“+”表示资料写的是“以上”。</p>
+  </Section>
+
+  <!-- 06 综合数据榜 + 正文：性价比的含义 -->
+  <div class="wrap section">
+    <div class="grid12">
+      <Section wrap={false} class="!my-0 col-span-12 lg:col-span-7 min-w-0" title="综合性价比数据榜" id="data-rank" desc={`按已评 ${refScore.ratedMax} 分维度得分合计从高到低排序，取前 ${dataRank.length} 家${refScore.missing.length ? `；${refScore.missing.join('、')}这 ${refScore.missing.length} 项暂不出分` : ''}。与上方编辑顺序无关。`}>
+        <a slot="action" href="/ranking/" class="small">分类排行榜 →</a>
+        <table class="dtable">
+          <caption>排序字段：已评维度得分合计（满分 {refScore.ratedMax}），同分时入门月付低者在前 · 数据日期 {DATA_DATE}</caption>
+          <thead>
+            <tr>
+              <th scope="col">数据名次 / 品牌</th>
+              <th scope="col" class="n">已评得分</th>
+              {ratedDims.map((w) => <th scope="col" class="n">{w.label}（{w.max}）</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {dataRank.map((s, i) => (
+              <tr data-brand={s.brand.id}>
+                <td class="lead" data-label="品牌"><span class="tag num mr-2">{i + 1}</span><a href={s.brand.url}>{s.brand.display}</a></td>
+                <td class="n" data-label="已评得分"><strong class="text-navy">{s.score.ratedTotal}</strong><span class="muted"> / {s.score.ratedMax}</span></td>
+                {ratedDims.map((w) => <td class="n" data-label={`${w.label}（${w.max}）`}>{s.score.dims[w.key] ?? '—'}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="xs muted mt-3">得分只反映{ratedDims.map((w) => w.label).join('、')}这 {ratedDims.length} 项可从公开资料计算的维度{refScore.missing.length > 0 && `，不含${refScore.missing.join('、')}，因此不是 ${FULL_SCORE} 分制总分`}。公式与锚点见 <a href="/methodology/">评估标准</a>。</p>
+      </Section>
+
+      <aside class="col-span-12 lg:col-span-5 min-w-0 card" aria-labelledby="value-meaning">
+        <h2 id="value-meaning" class="mb-3">这里说的“性价比”指什么</h2>
+        <div class="prose !text-[15px]">
+          <p>性价比不是价格最低。一份套餐值不值，取决于四件事是否同时对得上：<strong>实付金额</strong>、<strong>每 GB 成本</strong>、<strong>你实际能用掉多少</strong>，以及<strong>服务条款</strong>（设备数、流量重置、退款与客服）。只看其中一项，很容易买到便宜却不合用的套餐。</p>
+          {unitExample && cheapestM && bestUnitM && (
+            <p>
+              {unitExample}
+              {cheapestM.offerId !== bestUnitM.offerId && '两者并不是同一个套餐：前者门槛低，后者只有在流量确实用得掉时才划算。'}
+            </p>
+          )}
+          {cheapestM && cheapestHalfUse != null && (
+            <p>用量同样会改写单价。{cheapestNoCarry ? `按${cheapestM.brandName}的资料，周期套餐未用完的流量不结转到下月；上面那份入门档如果每月只用掉一半，` : '如果当月没用完的流量不能结转到下月，上面那份入门档每月只用掉一半时，'}有效成本就从 {fmtPerGB(cheapestM.perGB)} 变成 {fmtPerGB(cheapestHalfUse)}。所以本站的表格在单价之外，也会列出实付金额与流量额度。</p>
+          )}
+          <p>延伸阅读：<a href="/articles/why-cheapest-is-not-best-value/">为什么便宜不等于划算</a>、<a href="/articles/traffic-utilization-and-value/">流量利用率如何影响性价比</a>。</p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 07 套餐快速比较 + 08 最新套餐价格 -->
+  <div class="wrap section">
+    <div class="grid12">
+      <Section wrap={false} class="!my-0 col-span-12 xl:col-span-7 min-w-0" title="套餐快速比较" id="quick-compare" desc={`每家品牌各取一档月流量最接近 ${fmtGB(MAINSTREAM_GB)} 的常规月付套餐，按编辑顺序排列（非排名），便于横向看相近用量下的价差${nearGB.length ? `；所取档位的月流量在 ${fmtGB(Math.min(...nearGB))}–${fmtGB(Math.max(...nearGB))} 之间，请连同每 GB 成本一起看` : ''}。`}>
+        <a slot="action" href="/plans/" class="small">完整套餐比较 →</a>
+        <OfferTable rows={nearMainstream} cols={['brand', 'plan', 'traffic', 'price', 'perGB']} caption={`各品牌最接近 ${fmtGB(MAINSTREAM_GB)}/月 的月付档（共 ${nearMainstream.length} 条）· 数据日期 ${DATA_DATE}`} />
+      </Section>
+      <Section wrap={false} class="!my-0 col-span-12 xl:col-span-5 min-w-0" title="最新套餐价格" id="latest-prices" desc={`当前资料中实付金额最低的 ${lowestMonthly.rows.length} 条常规月付报价。金额低往往意味着流量少，请连同流量一栏一起看。`}>
+        <a slot="action" href="/pricing/" class="small">全部价格对比 →</a>
+        <OfferTable rows={lowestMonthly.rows} cols={['brand', 'plan', 'price', 'traffic', 'perGB']} caption={`按月付实付金额从低到高，同价时每 GB 成本低者在前${tieNote(lowestMonthly, (o) => `${fmtCNY(o.price)}、${fmtPerGB(o.perGB)}`)} · 数据日期 ${DATA_DATE}`} />
+      </Section>
+    </div>
+  </div>
+
+  <!-- 09–12 预算区间 + BudgetFinder -->
+  <Section title="按每月预算找套餐" id="budget" desc="把每条报价的实付金额除以周期月数得到折合月费，再归入四个预算区间。折合月费低不等于首次付款少，长周期需要一次付清。">
+    <a slot="action" href="/budget/" class="small">预算规划总览 →</a>
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {bands.map((b) => (
+        <article class="card flex flex-col gap-2">
+          <h3 class="!text-[18px]"><a href={b.url} class="text-navy">{b.label}</a></h3>
+          <p class="stat"><span class="stat-value">{b.count}</span><span class="stat-label">条常规报价落在此区间</span></p>
+          {b.cheapest && b.cheapest.perMonth != null && (
+            <p class="small">折合月费最低 {fmtCNY(b.cheapest.perMonth, 2)}/月{b.tied > 1 ? `，共 ${b.tied} 条报价同为此值，其中每 GB 成本最低的是` : '：'}<a href={b.cheapest.brandUrl}>{b.cheapest.brandName}</a>「{b.cheapest.planName}」，{b.cheapest.cycle === 'monthly' ? '月付' : `${b.cheapest.cycleLabel}实付`} <span class="price">{fmtCNY(b.cheapest.price)}</span>。</p>
+          )}
+          <p class="small muted">{b.note}</p>
+          <p class="mt-auto pt-1"><a href={b.url} class="btn btn-ghost btn-sm">查看该区间全部报价</a></p>
+        </article>
+      ))}
+    </div>
+    {under10Monthly === 0 && minMonthlyPay && under10MinPay != null && (
+      <p class="callout mt-4">
+        关于“{BUDGET_BANDS[0].label}”：当前数据中常规月付金额最低为 {fmtCNY(minMonthlyPay.price)}{limitedCheaper && '（不含限时活动档）'}，没有任何常规套餐的月付低于 {BUDGET_BANDS[0].max} 元。这个区间的 {under10.length} 条报价都要一次付清整期费用（{under10Cycles}），下单时最少也要付 {fmtCNY(under10MinPay)}，折算到每月才低于 {BUDGET_BANDS[0].max} 元。两种口径的区别见 <a href="/articles/monthly-equivalent-vs-actual-payment/">折合月费与实际付款</a>。
+      </p>
+    )}
+    <div class="mt-4"><BudgetFinder compact /></div>
+  </Section>
+
+  <!-- 13–16 四张分类小榜 -->
+  <Section title="四个常见问题的数据切片" id="slices" desc="同一批报价，换一个排序字段就会得到不同的结果。下面四张小表各自只回答一个问题，排序字段写在表头说明里。">
+    <a slot="action" href="/ranking/" class="small">更多分类榜单 →</a>
+    <div class="grid gap-6 xl:grid-cols-2">
+      <div class="min-w-0">
+        <h3 class="mb-2">高性价比月付：每 GB 成本最低的月付</h3>
+        <OfferTable rows={valueMonthly.rows} cols={['brand', 'plan', 'price', 'traffic', 'perGB']} caption={`常规月付按每 GB 成本从低到高，前 ${valueMonthly.rows.length} 条${tieNote(valueMonthly, (o) => fmtPerGB(o.perGB))} · ${DATA_DATE}`} />
+        <p class="xs muted mt-2">单价低的多是大流量档，用不完时有效成本会升高。<a href="/plans/monthly/">全部月付套餐</a></p>
+      </div>
+      <div class="min-w-0">
+        <h3 class="mb-2">年付成本：一年实付最低的年付</h3>
+        <OfferTable rows={annualCheapest.rows} cols={['brand', 'plan', 'type', 'price', 'perMonth', 'traffic']} caption={`含年付小包，按年付实付金额从低到高，前 ${annualCheapest.rows.length} 条${tieNote(annualCheapest, (o) => fmtCNY(o.price))} · ${DATA_DATE}`} />
+        <p class="xs muted mt-2">折合月费仅用于比较，购买时需一次付清年费。<a href="/plans/annual/">全部年付套餐</a></p>
+      </div>
+      <div class="min-w-0">
+        <h3 class="mb-2">不限时流量：按每 GB 成本</h3>
+        <OfferTable rows={nonExpiring.rows} cols={['brand', 'plan', 'price', 'traffic', 'perGB']} caption={`一次性流量包按每 GB 成本从低到高，前 ${nonExpiring.rows.length} 条（共 ${nonExpiringAll.length} 条${tieNote(nonExpiring, (o) => fmtPerGB(o.perGB))}）· ${DATA_DATE}`} />
+        <p class="xs muted mt-2">流量包没有周期，不换算月费；“不过期”的具体条件以各品牌条款为准。<a href="/plans/non-expiring/">不限时流量包对比</a></p>
+      </div>
+      <div class="min-w-0">
+        <h3 class="mb-2">大流量：每月 {fmtGB(BIG_GB)} 及以上的月付</h3>
+        <OfferTable rows={bigTraffic.rows} cols={['brand', 'plan', 'price', 'traffic', 'perGB']} caption={`月流量不少于 ${fmtGB(BIG_GB)} 的常规月付，按每 GB 成本从低到高，前 ${bigTraffic.rows.length} 条（共 ${bigAll.length} 条${tieNote(bigTraffic, (o) => fmtPerGB(o.perGB))}）· ${DATA_DATE}`} />
+        <p class="xs muted mt-2">大流量档建议先核对是否限速、是否多设备共享流量。<a href="/users/heavy/">大流量用户指南</a></p>
+      </div>
+    </div>
+  </Section>
+
+  <!-- 17–21 人群 + 22 需求匹配 -->
+  <Section title="不同人群怎么选" id="audiences" desc="同一份价格表，对不同用量的人含义不同。先找到与自己接近的一类，再去对应的指南页看完整分析。">
+    <a slot="action" href="/users/" class="small">全部用户分类 →</a>
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {audiences.map((a) => (
+        <article class="card flex flex-col gap-2">
+          <h3 class="!text-[18px]">{a.title}</h3>
+          <p class="small">{a.text}</p>
+          <p class="mt-auto pt-1"><a href={a.url} class="btn btn-ghost btn-sm">{a.link}</a></p>
+        </article>
+      ))}
+      <article class="card flex flex-col gap-2 !bg-navy-50 !border-navy/20" id="match-teaser">
+        <h3 class="!text-[18px]">智能需求匹配</h3>
+        <p class="small">不确定自己属于哪一类？在选购指南里按四步选择主要用途、使用频率、每月预算和付款偏好，工具会先把用途换算成每月流量区间，再从 {regularOffers.length} 条常规报价（不含独享定制与限时档）中筛出符合条件的套餐，并说明建议这类套餐的理由。筛选在浏览器本地完成。</p>
+        <p class="mt-auto pt-1"><a href="/guide/#match" class="btn btn-primary btn-sm">开始匹配</a></p>
+      </article>
+    </div>
+  </Section>
+
+  <!-- 23 每 GB 成本计算 + 24 月付与年付 -->
+  <div class="wrap section">
+    <div class="grid12">
+      <Section wrap={false} class="!my-0 col-span-12 lg:col-span-7 min-w-0" title="每 GB 成本计算" id="cost-calc" desc="输入实付金额、流量和你估计能用掉的量，得到名义单价与按实际用量计算的有效单价。">
+        <a slot="action" href="/calculator/" class="small">完整计算器 →</a>
+        <CostCalculator compact />
+        <p class="xs muted mt-2">算法说明见 <a href="/articles/cost-per-gb-calculation/">每 GB 成本怎么算</a>；不清楚自己每月用多少，可先到 <a href="/knowledge/traffic/">流量需求估算</a> 推算。</p>
+      </Section>
+      <Section wrap={false} class="!my-0 col-span-12 lg:col-span-5 min-w-0" title="月付与年付怎么算" id="pay-cycle">
+        <a slot="action" href="/calculator/" class="small">去计算 →</a>
+        <div class="card">
+          {payExample ? (
+            <div class="prose !text-[15px]">
+              <p>以{payExample.name}「{payExample.plan}」为例：月付 {fmtCNY(payExample.monthlyPrice)}，连续买 {payExample.months} 个月共 {fmtCNY(payExample.base)}；年付一次付清 {fmtCNY(payExample.annualPrice)}。</p>
+              <p class="result">年付比逐月购买少付 <strong>{fmtCNY(payExample.saved)}</strong>，约 {fmtPct(payExample.ratio)}{payExample.breakEven != null && <>；用到第 <strong>{payExample.breakEven}</strong> 个月时，年付开始比逐月累计便宜</>}。</p>
+              {payExample.breakEven != null && <p>换句话说，如果中途停用、实际只用了不到 {payExample.breakEven} 个月，年付反而多花钱。节省的前提是确定会用满，并且接受一次性预付带来的风险。</p>}
+              <p><a href="/articles/annual-plan-break-even/">年付回本点的算法</a> · <a href="/calculator/">用自己的数字计算</a></p>
+            </div>
+          ) : (
+            <p class="result-empty">当前数据中没有可用于对照的月付与年付组合。</p>
+          )}
+        </div>
+      </Section>
+    </div>
+  </div>
+
+  <!-- 25 品牌资料库 -->
+  <Section title="品牌资料库" id="brand-index" desc={`${brands.length} 家品牌各有一页独立资料：全部套餐与周期价格、流量与设备规则、退款与客服条款，以及已有的实测记录。以下按编辑顺序排列。`}>
+    <a slot="action" href="/brands/" class="small">品牌对比 →</a>
+    <ul class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2">
+      {brands.map((b) => (
+        <li class="min-w-0"><a href={b.url} class="flex items-center min-h-[44px] px-3 py-2 rounded-lg border border-line bg-white text-navy text-[15px] font-medium no-underline hover:border-navy">{b.display}</a></li>
+      ))}
+    </ul>
+  </Section>
+
+  <!-- 26 最新实测 + 27 延迟与价格 + 28 价格趋势 -->
+  <div class="wrap section">
+    <div class="grid12">
+      <Section wrap={false} class="!my-0 col-span-12 lg:col-span-8 min-w-0" title="最近的实测记录" id="latest-tests" desc={latestDesc}>
+        <a slot="action" href="/reviews/" class="small">全部实测档案 →</a>
+        <div class="grid gap-4 md:grid-cols-3">
+          {latestTests.map(({ t, brand, date, text }) => (
+            <article class="card card-tight flex flex-col gap-2">
+              <h3 class="!text-[18px]"><a href={brand.url} class="text-navy">{brand.display}</a> · {benchmarkKindLabel(t)}</h3>
+              <p class="flex flex-wrap gap-1.5">
+                <span class:list={['tag', t.sourceType === '品牌方提供' ? 'tag-gold' : 'tag-emerald']}>{t.sourceType}</span>
+                <span class="tag num !whitespace-normal">{date}{t.testTime ? ` ${t.testTime}` : ''}</span>
+              </p>
+              {t.period && <p class="xs muted">时段：{t.period}</p>}
+              <p class="small">{text}</p>
+              <p class="xs muted mt-auto">核验状态：{t.verificationStatus}。单次记录，不代表长期表现。</p>
+            </article>
+          ))}
+        </div>
+      </Section>
+      <div class="col-span-12 lg:col-span-4 min-w-0 grid gap-4 content-start">
+        <article class="card" id="latency-price">
+          <h2 class="mb-2">延迟与价格研究</h2>
+          <p class="small">价格更高的套餐，延迟是否更低？以现有样本还回答不了。{panelCount > 0 ? `${panelCount} 张延迟面板${panelSlots === panelCount ? '的测试时段各不相同' : `只覆盖 ${panelSlots} 个时段，测试条件也不一致`}，彼此不能排名，更不能据此判断延迟与价格是否相关。` : '目前还没有可用的延迟面板读数，无法与价格做任何对照。'}研究页把目前能确认与不能确认的内容分开列出。</p>
+          <p class="mt-2"><a href="/research/price-performance/" class="btn btn-ghost btn-sm">价格与网络表现分析</a></p>
+        </article>
+        <article class="card" id="price-trend">
+          <h2 class="mb-2">年度价格变化趋势</h2>
+          {snapshotDates.length < 2 ? (
+            <p class="small"><a href="/price-archive/">价格档案</a>目前只有 {snapshotDates.length} 个快照（{snapshotDates.join('、')}），还无法画出趋势，也不能判断涨跌。此后每次资料更新都会追加一次快照，积累出多个时间点后再呈现变化。</p>
+          ) : (
+            <p class="small"><a href="/price-archive/">价格档案</a>已积累 {snapshotDates.length} 个快照（{snapshotDates[0]} 至 {snapshotDates[snapshotDates.length - 1]}）。各品牌入门价与年付价的逐次记录会随资料更新继续追加。</p>
+          )}
+          <p class="mt-2"><a href="/pricing/" class="btn btn-ghost btn-sm">查看当前价格对比</a></p>
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <!-- 29 优惠码 -->
+  <Section title="优惠码与适用范围" id="codes" desc={`资料中记录的 ${codes.length} 个优惠码及其适用范围。${codesNoRate > 0 ? `其中 ${codesNoRate} 个未注明折扣幅度，只列代码，不推算折后价。` : ''}`}>
+    <a slot="action" href="/knowledge/discounts/" class="small">折扣计算与使用条件 →</a>
+    <table class="dtable">
+      <caption>优惠码一览（按编辑顺序）· 数据日期 {DATA_DATE} · 是否生效与折后金额以结算页为准</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col">优惠码</th><th scope="col">折扣</th><th scope="col">适用范围</th><th scope="col">不适用</th><th scope="col">使用限制</th></tr>
+      </thead>
+      <tbody>
+        {codes.map(({ d, brand }) => (
+          <tr data-brand={brand.id}>
+            <td class="lead" data-label="品牌"><a href={brand.url}>{brand.display}</a></td>
+            <td data-label="优惠码"><code class="num font-semibold text-navy">{d.code}</code></td>
+            <td data-label="折扣">{d.discountText ?? <span class="muted">未注明</span>}</td>
+            <td data-label="适用范围" class="small">{d.applies ?? <span class="muted">未注明</span>}</td>
+            <td data-label="不适用" class="small">{d.excludes ?? <span class="muted">未注明</span>}</td>
+            <td data-label="使用限制" class="small">{d.limits ?? <span class="muted">未注明</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="xs muted mt-3">用码后的价格不一定是该品牌的最低支付方式，长周期自带的折扣有时更低，见 <a href="/articles/promo-code-not-always-lowest-price/">优惠码不一定是最低价</a>。套餐与价格如有调整，以各品牌结算页显示为准。</p>
+  </Section>
+
+  <!-- 30 最新文章 -->
+  {posts.length > 0 && (
+    <Section title="最新原创文章" id="articles" desc={`围绕价格口径、流量成本与购买决策的研究文章。文中算例使用标注为假设的数字；已收录套餐的价格请看各数据页（数据日期 ${DATA_DATE}）。`}>
+      <a slot="action" href="/articles/" class="small">全部文章 →</a>
+      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {posts.map((p) => (
+          <article class="card flex flex-col gap-2">
+            <h3 class="!text-[18px]"><a href={`/articles/${p.id}/`} class="text-navy">{p.data.title}</a></h3>
+            <p class="small">{p.data.description}</p>
+            <p class="xs muted mt-auto"><time datetime={p.data.publishDate}>{p.data.publishDate}</time> · {p.data.category}</p>
+          </article>
+        ))}
+      </div>
+    </Section>
+  )}
+
+  <!-- 如何阅读本页 -->
+  <Section title="怎样使用这一页" id="how-to-read">
+    <div class="prose">
+      <p>首页自上而下回答三个层次的问题。<strong>先看全貌</strong>：编辑推荐榜给出 {top20.length} 家品牌的入门价、单价与全年最低支出，综合数据榜则只按可计算的维度排序，两者刻意分开，方便你对照站方的推荐与数据本身有多大出入。<strong>再缩小范围</strong>：用预算区间和四张数据切片，把候选压到三五个套餐。<strong>最后算自己的账</strong>：用每 GB 成本计算和月付年付对照，把你的真实用量代进去。</p>
+      <p>有两点请留意。其一，表里的价格是资料导入当日（{DATA_DATE}）的标价，未计入优惠码，下单前请以结算页为准。其二，实测记录都是某一天某一时段的单次读数，能说明当时的状况，不能推断长期表现；没有实测记录的品牌，本站也不会用估计值代替。首次购买可以对照 <a href="/articles/first-purchase-checklist/">购买前检查清单</a> 逐项确认，看不懂价格表的各列含义时可读 <a href="/articles/how-to-read-plan-price-table/">如何阅读套餐价格表</a>。</p>
+    </div>
+  </Section>
+
+  <!-- 31 FAQ -->
+  <Faq owner="/" />
+
+  <!-- 32 数据来源、评估标准与网站信息 -->
+  <Section title="数据来源、评估标准与网站信息" id="site-info" desc="性价比机场 2027 版的每个数字都能追溯到具体的资料文件或计算公式。下面四页说明数据从哪里来、怎样评、站方与品牌是什么关系。">
+    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {infoCards.map((c) => (
+        <article class="card flex flex-col gap-2">
+          <h3 class="!text-[18px]"><a href={c.url} class="text-navy">{c.title}</a></h3>
+          <p class="small">{c.text}</p>
+          <p class="mt-auto pt-1"><a href={c.url} class="btn btn-ghost btn-sm">查看{c.title}</a></p>
+        </article>
+      ))}
+    </div>
+  </Section>
+</Base>

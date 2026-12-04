@@ -1,0 +1,191 @@
+---
+// /about/ 关于本站：定位、内容范围（由页面注册表按内容中心自动归组）、编辑原则、本站不是什么、更新与纠错。
+// 本页不展示价格；所有数量都由 data.ts / site.ts 在此计算，模板中不写数值字面量。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { brands, benchmarks, discounts, priceHistory, stats, DATA_DATE } from '../../lib/data.ts';
+import { SITE, allPages, indexablePages, allFaqs } from '../../lib/site.ts';
+
+const live = allPages().filter((p) => p.indexStatus !== 'draft');
+const indexableCount = indexablePages().length;
+// 返回 200 但设为 noindex 的页面（build-seo-registry.mjs 的 NOINDEX）也计入下方各内容中心的页面数，说明里单独点出
+const noindexLive = live.filter((p) => p.indexStatus === 'noindex');
+const faqCount = allFaqs().length;
+const snapshotCount = priceHistory.snapshots.length;
+const pendingTests = benchmarks.filter((t) => t.pending).length;
+const codesNoRate = discounts.filter((d) => d.rate == null).length;
+const brandsNoTest = stats.brands - stats.brandsWithBenchmark;
+// 资料中写明“网上出售的订阅链接或网盘客户端并非品牌渠道”的品牌数
+const resaleWarned = brands.filter((b) => /非官方/.test(b.devices['下载渠道'] ?? '')).length;
+
+// ---------- 内容中心：注册表中每个页面登记的 center，形如“01 年度性价比榜单中心” ----------
+const CENTRE_NOTE: Record<string, string> = {
+  '01': '年度编辑推荐与按单一字段排序的分类榜单，两类结果分开标注。',
+  '02': '各品牌的收费水平、价格区间与最低购买门槛。',
+  '03': '从估算用量、确定预算到选择周期的完整选购步骤。',
+  '04': '每家品牌的全部套餐价格、流量与设备规则、退款与客服条款。',
+  '05': '带日期、时段与来源类型的延迟面板和测速记录。',
+  '06': '每 GB 成本、年度费用、月付与年付对比等计算工具。',
+  '07': '按每月预算和使用习惯分流的选购指南。',
+  '08': '流量档位、付款周期与套餐类型之间的差异。',
+  '09': '面向新手的概念解释，以及退款、优惠、流量、设备、隐私等条款知识。',
+  '10': '基于站内数据的专题研究与原创文章。',
+  '11': '按导入日期保存的价格快照，只记录真实取得的价格。',
+  '12': '评分方法、数据来源、利益披露与网站说明。',
+};
+interface Centre { code: string; name: string; links: { url: string; label: string }[]; brandPages: number; articles: number; total: number }
+const centres: Centre[] = [];
+for (const p of live) {
+  const [code, ...rest] = p.center.split(' ');
+  let c = centres.find((x) => x.code === code);
+  if (!c) {
+    c = { code, name: rest.join(' '), links: [], brandPages: 0, articles: 0, total: 0 };
+    centres.push(c);
+  }
+  c.total += 1;
+  if (p.type === 'brand') c.brandPages += 1;
+  else if (p.type === 'article') c.articles += 1;
+  else c.links.push({ url: p.url, label: p.url === '/' ? '首页' : p.crumb });
+}
+centres.sort((a, b) => a.code.localeCompare(b.code));
+
+// ---------- 编辑原则 ----------
+const principles: { title: string; text: string }[] = [
+  {
+    title: '数字可以追溯',
+    text: `价格、流量、优惠码、节点数与实测读数，只取自品牌资料导入后的数据，或由公开的公式计算得出。资料没有写明的内容标注“资料未注明”，不估计、不补全；例如 ${codesNoRate} 个没有写明折扣幅度的优惠码，只列代码，不推算折后价。`,
+  },
+  {
+    title: '编辑推荐与数据排名分开',
+    text: `首页 ${stats.brands} 家品牌的先后顺序由站方指定，只标注为“编辑推荐”。任何按数据排出的榜单都写明排序字段与数据日期，不为迎合编辑顺序做调整。`,
+  },
+  {
+    title: '实测只说明当次',
+    text: `${stats.benchmarks} 条实测记录各自标注来源类型、日期和时段。不同时段、不同来源的读数不互相排名，单次测试也不会被写成长期表现；还有 ${brandsNoTest} 家品牌暂无实测，页面如实注明，不用其他品牌的读数代替。`,
+  },
+  {
+    title: '评分只算能算的部分',
+    text: '网络稳定性与实际测速两项需要同条件、多品牌的可比样本，在样本具备之前暂不出分；页面只展示已评维度的得分，不凑出一个百分制总分。',
+  },
+  {
+    title: '商业关系就近说明',
+    text: '指向品牌网站的链接是推广链接，按钮或链接旁会写明“推广链接”；本站与品牌之间的利益关系集中说明在利益披露页。',
+  },
+  {
+    title: '措辞保持克制',
+    text: `不用绝对化的宣传用语，不编造评分、销量、用户评价或历史价格走势。价格档案目前有 ${snapshotCount} 个快照${snapshotCount < 2 ? '，所以全站不讨论价格涨跌' : '，涨跌只按快照之间的实际差额陈述'}。`,
+  },
+];
+
+// ---------- 本站不是什么 ----------
+const notList: { title: string; text: string }[] = [
+  { title: '不是销售渠道', text: '本站不代售套餐，也不经手任何付款。注册、购买、续费和退款都在品牌自己的网站上完成，订单信息本站无从查询。' },
+  { title: '不是任何品牌的官方网站', text: '品牌名称只用于指称与比较。各品牌资料页是本站整理的消费研究页面，不代表品牌立场，也不是品牌授权的销售或服务渠道。' },
+  {
+    title: '不是下载站',
+    text: `本站不提供客户端下载，不分发订阅链接或配置文件。${resaleWarned > 0 ? `${resaleWarned} 家品牌的资料都提醒，网上出售的订阅链接和网盘分发的客户端并非品牌自己的渠道。` : ''}`,
+  },
+  { title: '不是售后客服', text: '账号、连接故障、流量扣减、退款等问题，需要联系品牌客服处理；本站能做的，是更正自己页面上的资料错误。' },
+];
+
+// ---------- 建议的阅读路径 ----------
+const readingPath: { url: string; label: string; why: string }[] = [
+  { url: '/beginners/', label: '新手入门', why: '先弄清流量、周期、倍率这些基本概念。' },
+  { url: '/knowledge/traffic/', label: '流量需求', why: '按自己的使用习惯估算每月大概要多少 GB。' },
+  { url: '/budget/', label: '预算规划', why: '用每月能接受的花费把候选范围缩小。' },
+  { url: '/calculator/', label: '成本计算器', why: '把候选套餐的价格和自己的用量代进去算一遍。' },
+  { url: '/brands/', label: '品牌资料库', why: '逐家核对剩下几个品牌的条款与实测记录。' },
+];
+---
+<Base path="/about/" showDataDate={false}>
+  <p slot="lead">
+    性价比机场（{SITE.enName}）是一个关于机场套餐消费的研究型网站：把各品牌公开的价格、流量与服务条款整理成可以互相核对的表格和计算工具，帮助读者按自己的预算和用量做决定。本站不销售任何套餐，也不是任何品牌的官方网站。
+  </p>
+
+  <Section title="本站做什么" id="positioning">
+    <div class="prose">
+      <p>
+        这里说的“机场”，是按流量套餐收费的网络加速订阅服务。同一类服务，各家的计价方式差别很大：有按月重置流量的周期套餐，有一次付清全年的年付小包，也有买下一笔总流量、用完为止的一次性流量包。只比较标价，很容易买到不合用的档位，所以本站把“{SITE.slogan}”作为出发点，把性价比拆成几件可以核对的事：实付金额、折合月费、每 GB 成本、自己能用掉多少流量，以及设备、重置、退款和客服这些条款。
+      </p>
+      <p>
+        按 {DATA_DATE} 的资料，本站收录了 {stats.brands} 家品牌的 {stats.plans} 个套餐档位，展开后共 {stats.offers} 条可购买报价（同一套餐的每个付款周期算一条），另有 {stats.discounts} 个优惠码和 {stats.benchmarks} 条实测记录，实测涉及其中 {stats.brandsWithBenchmark} 家品牌{pendingTests > 0 && `，${pendingTests} 条记录尚待补充`}。常见问题共 {faqCount} 条，按主题放在各自对应的页面上。
+      </p>
+      <p>
+        本站写给几类读者：首次购买、还不熟悉套餐写法的人；生活费固定、更在意全年总支出的学生；用量很小、不想为用不完的流量付钱的人；用量很大、需要逐档比较单价和条款的人；以及想了解公开资料较少的小众品牌的人。每类读者在用户需求和预算规划两个栏目里都有对应的入口。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="内容范围" id="scope" desc={`全站 ${live.length} 个页面按 ${centres.length} 个内容中心组织${noindexLive.length > 0 ? `，其中${noindexLive.map((p) => p.crumb).join('、')}暂不收录，其余 ${indexableCount} 个可收录` : ''}。每个页面只回答一类问题，同一个搜索意图只对应一个页面。`}>
+    <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {centres.map((c) => (
+        <li class="card flex flex-col gap-2 min-w-0">
+          <p class="flex flex-wrap items-center gap-2">
+            <span class="tag num">{c.code}</span>
+            <span class="xs muted">{c.total} 个页面</span>
+          </p>
+          <h3 class="!text-[18px] min-w-0">{c.name}</h3>
+          <p class="small min-w-0">{CENTRE_NOTE[c.code] ?? '—'}</p>
+          <p class="small min-w-0 mt-auto pt-1">
+            {c.links.map((l, i) => <>{i > 0 && '、'}<a href={l.url}>{l.label}</a></>)}{c.brandPages > 0 && `，以及 ${c.brandPages} 个品牌资料页`}{c.articles > 0 && `，以及 ${c.articles} 篇原创文章`}
+          </p>
+        </li>
+      ))}
+    </ul>
+    <div class="prose mt-6">
+      <p>
+        栏目之间刻意分工，避免同一段内容在多处重复：价格对比回答“多少钱”，套餐比较回答“档位有什么区别”；预算页从“我有多少钱”出发筛选，用户需求页从“我怎么用”出发给建议；评分公式只在评估标准页完整说明，榜单页只给结果和出处。读到一半想换个角度时，页尾的“相关页面”会指向下一步该看的栏目。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="编辑原则" id="principles" desc="以下原则适用于全站所有页面、工具与文章。">
+    <ul class="grid gap-4 md:grid-cols-2">
+      {principles.map((p) => (
+        <li class="card card-tight min-w-0">
+          <h3 class="!text-[18px] mb-1">{p.title}</h3>
+          <p class="small">{p.text}</p>
+        </li>
+      ))}
+    </ul>
+  </Section>
+
+  <Section title="本站不是什么" id="not" desc="为了避免误会，下面几件事本站不做。">
+    <ul class="grid gap-4 sm:grid-cols-2">
+      {notList.map((n) => (
+        <li class="callout min-w-0">
+          <strong class="text-navy">{n.title}。</strong>{n.text}
+        </li>
+      ))}
+    </ul>
+    <p class="small muted mt-4">本站只讨论价格、流量与服务条款等消费层面的问题，不提供任何规避监管的方法。使用网络服务请遵守所在地法律法规。</p>
+  </Section>
+
+  <Section title="建议的阅读顺序" id="reading-path" desc="初次来访、还没有明确目标时，可以按这个顺序看。">
+    <ol class="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+      {readingPath.map((s, i) => (
+        <li class="card card-tight flex flex-col gap-1 min-w-0">
+          <span class="tag tag-emerald num self-start">{i + 1}</span>
+          <a href={s.url} class="font-semibold">{s.label}</a>
+          <span class="small">{s.why}</span>
+        </li>
+      ))}
+    </ol>
+    <div class="prose mt-6">
+      <p>
+        这条路线的思路是“先定需求，再看品牌”：先知道自己每月大概用多少、愿意花多少，再去比较具体品牌，就不容易被某一个低标价或某一句宣传语带着走。已经有候选品牌的读者，可以直接从品牌资料库进入单个品牌的页面，那里列着该品牌全部套餐、周期价格与条款原文。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="更新与纠错" id="updates">
+    <div class="prose">
+      <p>
+        当前数据日期为 {DATA_DATE}。本站没有固定的更新周期：品牌资料有了新版本，就重新导入并生成相关页面，页头的数据日期随之改变；价格档案同时追加一次快照，已有快照不回填、不改写。每类数据从哪里来、哪些内容未经独立核验，写在 <a href="/data-sources/">数据来源与更新记录</a>；评分怎么算，见 <a href="/methodology/">评估标准</a>；本站与品牌之间的推广关系，见 <a href="/disclosure/">利益披露</a>。
+      </p>
+      <p>
+        如果发现页面与品牌现行的价格或条款不一致，请按 <a href="/contact/">联系与纠错</a> 页的说明准备资料；本站如何处理访问者信息，见 <a href="/privacy/">隐私说明</a>。在更正完成之前，请以品牌结算页显示的金额和条款为准。
+      </p>
+    </div>
+  </Section>
+</Base>

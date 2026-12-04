@@ -1,0 +1,15 @@
+---
+// 实测图：<BenchmarkFigure img={imagesOf('flyv')[0]} />。预留宽高避免布局偏移，非首屏懒加载。
+import type { BenchmarkImage } from '../lib/data.ts';
+interface Props { img: BenchmarkImage & { srcSmall?: string }; eager?: boolean; maxWidth?: number }
+const { img, eager = false, maxWidth = 720 } = Astro.props;
+---
+<figure class="card !p-3" style={`max-width:${maxWidth}px`}>
+  <a href={img.src} target="_blank" rel="noopener" aria-label={`查看大图：${img.caption}`}>
+    <img src={img.srcSmall ?? img.src} srcset={img.srcSmall ? `${img.srcSmall} 700w, ${img.src} ${img.width}w` : undefined} sizes={`(max-width: ${maxWidth}px) 100vw, ${maxWidth}px`} width={img.width} height={img.height} alt={img.alt} loading={eager ? 'eager' : 'lazy'} decoding="async" class="rounded-lg w-full h-auto" />
+  </a>
+  <figcaption class="xs muted mt-2">
+    <span class="block text-graphite">{img.caption}</span>
+    <span class="block">{img.credit}{img.testDate ? '' : '；原图未标注具体测试日期'}。点击图片可查看大图。</span>
+  </figcaption>
+</figure>

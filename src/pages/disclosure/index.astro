@@ -1,0 +1,163 @@
+---
+// /disclosure/ 推广与利益关系披露：推广链接的范围与标注、优惠码的来源、编辑推荐顺序如何产生、
+// 商业关系不参与的内容、实测数据中的利益相关来源，以及读者应如何看待这些信息。
+// 各品牌一览表按编辑推荐顺序排列（站方指定，非数据排名），已评得分仅作对照，不参与排序。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { benchmarks, discounts, summaries, stats, DATA_DATE } from '../../lib/data.ts';
+import { WEIGHTS } from '../../lib/score.ts';
+
+const names = (xs: string[]) => xs.join('、');
+const affiliateCount = summaries.filter((s) => s.brand.affiliateUrl).length;
+const codesNoRate = discounts.filter((d) => d.rate == null).length;
+const codesLimited = discounts.filter((d) => d.limits != null && /新用户|首单|一次/.test(d.limits)).length;
+
+// ---------- 实测记录的来源 ----------
+const done = benchmarks.filter((t) => !t.pending);
+const BRAND_SRC = '品牌方提供';
+const brandTests = done.filter((t) => t.sourceType === BRAND_SRC);
+const ownerTests = done.filter((t) => t.sourceType !== BRAND_SRC);
+const ownerTypes = [...new Set(ownerTests.map((t) => t.sourceType))];
+const brandTestBrands = new Set(brandTests.map((t) => t.brandId)).size;
+const ownerTestBrands = new Set(ownerTests.map((t) => t.brandId)).size;
+const brandDates = brandTests.map((t) => t.testDate).filter((x): x is string => x != null).sort();
+const brandSpan = brandDates.length > 0 ? (brandDates[0] === brandDates[brandDates.length - 1] ? brandDates[0] : `${brandDates[0]} 至 ${brandDates[brandDates.length - 1]}`) : '日期未注明';
+
+// ---------- 评分维度（与 /methodology/ 同一套） ----------
+const ref = summaries[0].score;
+const ratedMax = ref.ratedMax;
+const ratedLabels = WEIGHTS.filter((w) => ref.dims[w.key] != null).map((w) => w.label);
+const fullMax = WEIGHTS.reduce((n, w) => n + w.max, 0);
+
+// ---------- 编辑顺序与已评得分的对照 ----------
+const first = summaries[0];
+const topScore = Math.max(...summaries.map((s) => s.score.ratedTotal));
+const lowScore = Math.min(...summaries.map((s) => s.score.ratedTotal));
+const topScorers = summaries.filter((s) => s.score.ratedTotal === topScore);
+const firstIsTop = topScorers.some((s) => s.brand.id === first.brand.id);
+const rows = summaries.map((s) => ({
+  s,
+  code: discounts.find((d) => d.brandId === s.brand.id) ?? null,
+  owner: ownerTests.filter((t) => t.brandId === s.brand.id).length,
+  brand: brandTests.filter((t) => t.brandId === s.brand.id).length,
+}));
+
+// ---------- 商业关系不参与的内容 ----------
+const independent: { title: string; url: string; text: string }[] = [
+  { title: '分项评分', url: '/methodology/', text: `${ratedMax} 分制的已评得分只用套餐价格、流量和资料写明的条款计算（${names(ratedLabels)}），锚点与规则对所有品牌相同，没有手动加减分。` },
+  { title: '分类排行榜', url: '/ranking/', text: '每张数据榜按一个真实字段排序，并写明排序字段与数据日期；编辑推荐顺序单独列出，不会被用来调整任何一张数据榜。' },
+  { title: '价格与成本计算', url: '/calculator/', text: '折合月费、每 GB 成本、年付回本月数与折后价都由同一套公式计算，页面表格和浏览器里的工具结果一致。' },
+  { title: '实测记录', url: '/reviews/', text: '实测按原始记录呈现，标注来源类型、日期与时段，不因推广关系增删或调整读数，也不把不同条件的读数排成名次。' },
+  { title: '价格档案', url: '/price-archive/', text: '只保存导入当日真实取得的价格快照，不回填、不推算，也不为任何品牌制造“降价”或“涨价”的说法。' },
+];
+---
+<Base path="/disclosure/" showDataDate={false}>
+  <p slot="lead">
+    本站与所收录的品牌之间存在推广返佣关系。本页说明哪些链接是推广链接、编辑推荐顺序怎样产生、哪些内容不受商业关系影响，以及阅读本站信息时需要留意的地方。
+  </p>
+
+  <Section title="要点" id="summary">
+    <ul class="grid gap-3 md:grid-cols-2">
+      <li class="callout callout-warn min-w-0"><strong class="text-navy">推广链接可能带来佣金。</strong>{affiliateCount} 家品牌的资料提供了推广链接，读者通过这些链接注册或购买，本站可能获得返佣，但不会影响你购买时的原价。</li>
+      <li class="callout callout-warn min-w-0"><strong class="text-navy">编辑推荐顺序由站方指定。</strong>它可能反映商业关系与编辑判断，不是数据名次，出现的位置都标注为“编辑推荐”。</li>
+      <li class="callout min-w-0"><strong class="text-navy">评分与数据榜按公开公式计算。</strong>推广关系、佣金或品牌方付费都不是公式的输入，所有品牌适用同一套规则。</li>
+      <li class="callout min-w-0"><strong class="text-navy">部分实测来自利益相关方。</strong>品牌方提供的读数只照原样转录，站长一方的材料没有经过第三方复核。</li>
+    </ul>
+  </Section>
+
+  <Section title="哪些链接是推广链接" id="links">
+    <div class="prose">
+      <p>
+        本站里指向品牌网站的外部链接都是推广链接，目前主要出现在各品牌资料页的“前往品牌”按钮上。按钮文字或链接旁会写明“推广链接”，链接本身带有 sponsored 与 nofollow 标记，并在新窗口打开。站内页面之间的链接、文章里的延伸阅读都不是推广链接。按 {DATA_DATE} 的资料，{stats.brands} 家收录品牌中有 {affiliateCount} 家提供了推广链接。
+      </p>
+      <p>
+        点击推广链接后，你进入的是品牌自己的网站，对方可以通过链接里的推广标识知道访问来自本站；之后的注册、付款和售后都由品牌负责，适用对方的条款与隐私政策。推广关系不改变本站整理资料的方式：品牌资料里对消费者不利的条款，例如不支持退款、退款条件未公布、只能使用品牌客户端，同样照原文展示。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="优惠码从哪里来" id="codes">
+    <div class="prose">
+      <p>
+        页面上的 {discounts.length} 个优惠码都取自品牌资料，本站不自行发放优惠码，也没有逐一验证它们当前是否有效。资料写明的使用限制照录展示，其中 {codesLimited} 个写有新用户、首单或仅限一次之类的条件；{codesNoRate} 个没有写明折扣幅度，本站只列出代码，不推算折后价。
+      </p>
+      <p>
+        优惠码不一定对应最低的付款方式，长周期自带的折扣有时更划算，两者能否叠加也要看结算页。比较方法见 <a href="/knowledge/discounts/">优惠与折扣</a>，以及文章 <a href="/articles/promo-code-not-always-lowest-price/">优惠码不一定是最低价</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="编辑推荐顺序如何产生" id="editorial" desc="下表按编辑推荐顺序列出全部品牌，并把已评得分和推广要素放在旁边对照。">
+    <div class="prose mb-6">
+      <p>
+        首页 TOP 榜和品牌列表的先后顺序，是站方指定的编辑推荐顺序。它可能反映站方对品牌的编辑判断，也可能反映商业合作关系，因此本站只把它称为“编辑推荐”，不称为排名，也不从任何分数推导出来。
+      </p>
+      <p>
+        两者的差别可以直接从下表看出：编辑推荐排在第 {first.brand.order} 位的{first.brand.display}，已评得分为 {first.score.ratedTotal}；{firstIsTop ? `它同时也是已评得分最高的品牌（${topScore} 分）` : `已评得分最高的是${names(topScorers.map((s) => `${s.brand.display}（编辑推荐第 ${s.brand.order} 位）`))}，${topScore} 分`}。{stats.brands} 家品牌的已评得分分布在 {lowScore}–{topScore} 分之间，满分 {ratedMax}。想看只按数据排序的结果，请看 <a href="/ranking/">分类排行榜</a>。
+      </p>
+    </div>
+    <table class="dtable">
+      <caption>编辑推荐顺序（站方指定，非数据排名）· 已评得分为 {ratedMax} 分制，仅作对照、不参与排序 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">编辑推荐序 / 品牌</th>
+          <th scope="col" class="n">已评得分</th>
+          <th scope="col">推广链接</th>
+          <th scope="col">优惠码</th>
+          <th scope="col" class="n">站长一方实测</th>
+          <th scope="col" class="n">品牌方提供实测</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr data-brand={r.s.brand.id}>
+            <td class="lead" data-label="品牌"><span class="tag num mr-2" aria-label={`编辑推荐第 ${r.s.brand.order} 位`}>{r.s.brand.order}</span><a href={r.s.brand.url}>{r.s.brand.display}</a></td>
+            <td class="n" data-label="已评得分">{r.s.score.ratedTotal}<span class="muted"> / {r.s.score.ratedMax}</span></td>
+            <td data-label="推广链接">{r.s.brand.affiliateUrl ? '有' : <span class="muted">资料未提供</span>}</td>
+            <td data-label="优惠码">{r.code ? <><code class="num">{r.code.code}</code>{r.code.rate == null && <span class="xs muted block">折扣幅度未注明</span>}</> : <span class="muted">无</span>}</td>
+            <td class="n" data-label="站长一方实测">{r.owner} 条</td>
+            <td class="n" data-label="品牌方提供实测">{r.brand} 条</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="xs muted mt-3">站长一方实测包括{names(ownerTypes)}共 {ownerTypes.length} 类记录；实测条数只统计已取得读数的记录，与读数高低无关。已评得分的计算方法见 <a href="/methodology/">评估标准</a>。</p>
+  </Section>
+
+  <Section title="商业关系不参与的内容" id="independent" desc="下列内容由公开的数据与公式决定，推广关系不是其中任何一项的输入。">
+    <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {independent.map((x) => (
+        <li class="card card-tight min-w-0">
+          <h3 class="!text-[18px] mb-1"><a href={x.url} class="text-navy">{x.title}</a></h3>
+          <p class="small">{x.text}</p>
+        </li>
+      ))}
+    </ul>
+    <p class="small muted mt-4">评分体系满分 {fullMax} 分，网络相关的两项在同条件可比样本具备之前暂不出分，所以目前只有 {ratedMax} 分的已评部分，也不会用推广关系或品牌方提供的读数去填补。</p>
+  </Section>
+
+  <Section title="实测数据中的利益相关来源" id="tests">
+    <div class="prose">
+      <p>
+        已取得读数的 {done.length} 条实测记录里，有 {brandTests.length} 条由品牌方提供，涉及 {brandTestBrands} 家品牌，测试日期为 {brandSpan}；其余 {ownerTests.length} 条来自站长一方（{names(ownerTypes)}），涉及 {ownerTestBrands} 家品牌。这两类材料都不是独立第三方的测试：品牌方与测试结果有直接的利害关系，站长一方的记录也没有经过第三方复核。
+      </p>
+      <p>
+        本站的做法是如实标注而不是替它们背书：每条记录写明来源类型与核验状态，品牌方的读数只转录、不复测，任何实测都不进入评分。阅读时可以把它们看作“某一天某个时段的一次记录”，具体的读法见 <a href="/reviews/">实测档案</a>，各类资料的取得方式见 <a href="/data-sources/">数据来源</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="读者可以怎样使用这些信息" id="reader">
+    <div class="prose">
+      <ul>
+        <li><strong>把编辑推荐当作候选名单。</strong>它可以帮你缩小范围，但不能替你判断哪一档适合自己；用量和预算确定之后，再用数据榜和计算工具逐项核对。</li>
+        <li><strong>以结算页为准。</strong>页面价格是数据日期当天的资料，优惠码能否使用、折后金额是多少，都要在品牌结算页确认后再付款。</li>
+        <li><strong>先看不利条款。</strong>退款、流量重置、设备限制这些条款比宣传语更能决定实际花费，退款说明的分类见 <a href="/knowledge/refund/">退款与风险</a>。</li>
+        <li><strong>是否点击推广链接由你决定。</strong>是否通过本站的推广链接购买，不影响你使用本站的任何资料、榜单和计算工具。</li>
+      </ul>
+      <p>
+        如果发现本站页面与品牌现行资料不符，或者认为某处披露不够清楚，可以按 <a href="/contact/">联系与纠错</a> 页的说明整理反馈。
+      </p>
+    </div>
+  </Section>
+</Base>

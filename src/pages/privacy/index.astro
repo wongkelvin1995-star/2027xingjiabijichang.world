@@ -1,0 +1,117 @@
+---
+// /privacy/ 本站隐私说明：只说明本站自身如何处理访问者信息。
+// 依据当前代码：静态页面，无账号、无表单；计算工具读取页面内嵌数据并在浏览器内计算；
+// 收藏清单存于浏览器 localStorage；搜索首次打开时读取本站静态索引，在本地匹配；页面不加载第三方脚本、字体或图片。
+// 购买与使用机场服务时的隐私与账户安全知识在 /knowledge/privacy/，本页不重复。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { clientOffers, stats } from '../../lib/data.ts';
+
+const embeddedOffers = clientOffers().length;
+
+const summary: { title: string; text: string }[] = [
+  { title: '没有账号与表单', text: '本站不设注册、登录、评论或留言功能，不收集姓名、邮箱、电话等个人信息。' },
+  { title: '计算在本地完成', text: '各项计算工具在你的浏览器里运行，输入的价格、流量和用量不会发送到服务器。' },
+  { title: '收藏只存在本机', text: '个人套餐收藏清单保存在当前浏览器的本地存储里，不上传，也不会同步到其他设备。' },
+  { title: '暂未接入统计脚本', text: '当前版本未接入第三方统计脚本，如日后接入将更新本页。' },
+  { title: '外部网站适用对方政策', text: '点击推广链接进入品牌网站后，注册、付款等信息由品牌处理，适用对方的隐私政策。' },
+];
+
+const rows: { scene: string; info: string; where: string; who: string }[] = [
+  { scene: '浏览页面', info: '浏览器访问任何网站都会发出的常规请求信息，例如 IP 地址、浏览器类型、访问的页面与时间', where: '网站托管服务商的访问日志（按其政策保存）', who: '托管服务商；本站页面代码不另行记录' },
+  { scene: '使用计算工具', info: '你输入的价格、流量、用量和选择的套餐', where: '只在当前页面的内存中，刷新或关闭页面即消失', who: '只有你自己' },
+  { scene: '收藏套餐', info: '你收藏的报价编号', where: '当前浏览器的本地存储（localStorage）', who: '只有使用同一设备、同一浏览器的人' },
+  { scene: '全站搜索', info: '你输入的搜索词', where: '不保存；搜索词只在浏览器里与索引比对', who: '只有你自己' },
+  { scene: '点击推广链接', info: '访问来源（链接中的推广标识），以及之后你在品牌网站上提交的信息', where: '品牌网站', who: '对应品牌，适用其政策' },
+];
+---
+<Base path="/privacy/" showDataDate={false}>
+  <p slot="lead">
+    本页说明性价比机场这个网站自身如何处理访问者的信息：本站没有账号系统，计算工具与收藏清单都只在你的浏览器里运行；点击外部推广链接之后，适用的是对方网站的隐私政策。
+  </p>
+
+  <Section title="要点" id="summary">
+    <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {summary.map((s) => (
+        <li class="card card-tight min-w-0">
+          <h3 class="!text-[18px] mb-1">{s.title}</h3>
+          <p class="small">{s.text}</p>
+        </li>
+      ))}
+    </ul>
+  </Section>
+
+  <Section title="不同场景下涉及的信息" id="data" desc="按你在本站可能进行的操作逐项列出。">
+    <table class="dtable">
+      <caption>本站各功能涉及的信息、保存位置与可见范围</caption>
+      <thead>
+        <tr><th scope="col">场景</th><th scope="col">涉及的信息</th><th scope="col">保存在哪里</th><th scope="col">谁能看到</th></tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr>
+            <td class="lead" data-label="场景">{r.scene}</td>
+            <td data-label="涉及的信息" class="small max-md:text-left">{r.info}</td>
+            <td data-label="保存在哪里" class="small max-md:text-left">{r.where}</td>
+            <td data-label="谁能看到" class="small max-md:text-left">{r.who}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Section>
+
+  <Section title="计算工具与搜索怎样运行" id="local">
+    <div class="prose">
+      <p>
+        本站是预先生成好的静态网页，服务器只负责把页面文件发送给浏览器，不运行任何针对访问者的程序。带计算工具的页面会把工具所需的数据一起嵌在页面里，例如目前的 {embeddedOffers} 条常规报价；你在工具里输入数字、调整选项时，计算都在浏览器内完成，结果只显示在你的屏幕上，不会回传。
+      </p>
+      <p>
+        全站搜索也是同样的思路。首次打开搜索框时，浏览器会从本站读取一份静态的搜索索引，里面是站内页面、{stats.brands} 家品牌、全部常规报价和常见问题的标题与摘要；之后你输入的每个字，都只在浏览器里和这份索引比对。搜索词不会附在任何请求里发出，本站也就无从得知你搜过什么。
+      </p>
+      <p>
+        当前版本的页面不从第三方域名加载脚本、字体或图片，字体使用设备自带的中文字体，图片和图标都由本站自己提供。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="收藏清单保存在哪里" id="shortlist">
+    <div class="prose">
+      <p>
+        在工具或表格里点击“收藏”，被收藏报价的编号会写入当前浏览器的本地存储（localStorage）。这份清单不经过服务器，换一台设备或换一个浏览器就看不到；使用无痕模式时，关闭窗口后清单通常会被清空，个别浏览器在隐私模式下也可能无法写入。
+      </p>
+      <p>
+        想删除清单，可以在 <a href="/tools/">工具中心</a> 的收藏清单里逐条移除，也可以在浏览器设置中清除本站的网站数据。清单里只有报价编号，没有任何能识别你身份的内容。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="Cookie 与统计" id="cookies">
+    <div class="prose">
+      <p>
+        本站的页面代码不写入 Cookie，也不使用广告追踪。当前版本未接入第三方统计脚本，如日后接入将更新本页，并写明统计服务的名称、收集的内容与关闭方式。
+      </p>
+      <p>
+        需要说明的是，网站托管或安全防护服务可能出于防攻击、防滥用的目的，记录访问日志或设置必要的 Cookie，这部分适用相应服务商的政策，不受本站页面代码控制。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="外部链接与品牌网站" id="outbound">
+    <div class="prose">
+      <p>
+        本站品牌资料页上指向品牌网站的按钮是推广链接，链接中带有推广标识，品牌可以据此知道访问来自本站。离开本站之后，你在品牌网站上的注册、付款、订阅与客服沟通，都由品牌处理并适用对方的隐私政策和服务条款；本站看不到你的账号与订单，也无法替你查询或删除这些信息。推广关系的具体说明见 <a href="/disclosure/">利益披露</a>。
+      </p>
+      <p>
+        购买和使用机场服务时，账户、付款方式与订阅链接各有需要注意的地方，例如不要把订阅链接发给他人、警惕冒充客服的私信，这些内容整理在 <a href="/knowledge/privacy/">隐私与安全知识</a> 中。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="本说明的更新" id="changes">
+    <div class="prose">
+      <p>
+        本页描述的是网站当前版本的实际做法。日后如果增加统计脚本、开通纠错表单或其他会接触访问者信息的功能，会先更新本页，再上线相应功能。对本页内容有疑问，可以参考 <a href="/contact/">联系与纠错</a> 页的说明；关于本站的定位与编辑原则，见 <a href="/about/">关于本站</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

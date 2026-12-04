@@ -1,0 +1,265 @@
+---
+// /users/light/ 轻度用户：低用量估算、两条低频路线（年付小包 vs 不限时流量包）的取舍、50GB 级套餐的选择。
+// 不限时流量包的完整清单与规则在 /plans/non-expiring/，本页每个品牌只取一个流量包做路线比较。
+// 用量假设的下限与上限场景与 /users/ 总览页一致，修改时需同步。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, offers, regularOffers, discountOf, DATA_DATE } from '../../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, budgetBand, effectiveCostPerGB, estimateMonthlyGB, fmtCNY, fmtGB, fmtPct, fmtPerGB, round } from '../../../lib/pricing.ts';
+
+type Hours = Record<string, number>;
+const names = (xs: string[]) => xs.join('、');
+// 品牌名后紧接中文时，以英文或数字结尾的名称留一个空格，其余直接相连
+const sp = (s: string) => (/[A-Za-z0-9]$/.test(s) ? `${s} ` : s);
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const describe = (h: Hours) => USAGE_RATES.filter((r) => (h[r.key] ?? 0) > 0).map((r) => `${r.label.replace(/\s*\/\s*/g, '/')} ${h[r.key]} 小时`).join('、');
+
+// ---------- 用量假设（每天小时数） ----------
+const LIGHT_MAX_GB = 50;
+const scenarios: { label: string; note: string; hours: Hours }[] = [
+  { label: '偶尔查资料', note: '多数时候不用，用也只是网页和音乐', hours: { web: 1, music: 1 } },
+  { label: '每天轻度使用', note: '网页为主，偶尔刷一会儿短视频', hours: { web: 2, music: 1, short: 0.25 } },
+  { label: '每天都用但不多', note: '再加上每天半小时 720p 视频', hours: { web: 3, music: 1, short: 0.5, v720: 0.5 } },
+];
+const MONTH_DAYS = 30;
+const usage = scenarios.map((s) => ({ ...s, gb: estimateMonthlyGB(s.hours, 0, MONTH_DAYS) }));
+const lowGB = usage[0].gb;
+const highGB = usage[usage.length - 1].gb;
+// 假设里是否出现 1080p 及以上的视频（720p 在不少平台上也标作“高清”，所以说明文字按分辨率写）
+const hasHighRes = scenarios.some((s) => (s.hours.v1080 ?? 0) > 0 || (s.hours.v4k ?? 0) > 0);
+
+// ---------- 两类低频套餐 ----------
+const small = regularOffers
+  .filter((o) => o.type === 'annual-small' && o.cycle === 'annual' && o.monthlyGB != null)
+  .sort((a, b) => a.price - b.price || (b.monthlyGB ?? 0) - (a.monthlyGB ?? 0));
+// 不限时流量包直接按类型从全部报价中取：regularOffers 的“限时”过滤会把名称含“不限时”的流量包一并排除
+const packs = offers.filter((o) => o.type === 'non-expiring' && o.totalGB != null && o.perGB != null);
+if (small.length === 0 || packs.length === 0) throw new Error('/users/light/: 缺少年付小包或不限时流量包数据');
+const smallPrices = small.map((o) => o.price);
+const smallGBs = small.map((o) => o.monthlyGB as number);
+const packPrices = packs.map((o) => o.price);
+// 两类套餐的名义每 GB 成本（流量包按容量算，年付小包按全年发放的流量算）
+const packPerGBs = packs.map((o) => o.perGB as number);
+const smallPerGBs = small.map((o) => o.perGB).filter((v): v is number => v != null);
+if (smallPerGBs.length === 0) throw new Error('/users/light/: 年付小包缺少每 GB 成本');
+const packBrandIds = new Set(packs.map((o) => o.brandId));
+const noPackBrands = brands.filter((b) => !packBrandIds.has(b.id)).map((b) => b.display);
+
+// 常规月付里流量最少的一档（同流量取金额最低）
+const monthly = regularOffers
+  .filter((o) => o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null)
+  .sort((a, b) => (a.monthlyGB as number) - (b.monthlyGB as number) || a.price - b.price);
+if (monthly.length === 0) throw new Error('/users/light/: 没有常规月付报价');
+const smallestMonthly = monthly[0];
+const smallestMonthlyGB = smallestMonthly.monthlyGB as number;
+const effAtHigh = effectiveCostPerGB(smallestMonthly.price, smallestMonthlyGB, highGB);
+
+// ---------- 路线比较：每个品牌取实付最低的年付小包与实付最低的流量包 ----------
+const USE_LEVELS = [10, 20, 40]; // 假设的每月用量（GB）
+const YEAR_MONTHS = 12;
+const routes = brands
+  .map((b) => {
+    const s = small.find((o) => o.brandId === b.id) ?? null;
+    const p = packs.filter((o) => o.brandId === b.id).sort((x, y) => x.price - y.price)[0] ?? null;
+    if (!s || !p) return null;
+    const perGB = p.perGB as number;
+    const total = p.totalGB as number;
+    return {
+      b, s, p,
+      // 分界用量：每月用量低于它时，按量买流量包一年的花费低于年付小包
+      cross: s.price / (YEAR_MONTHS * perGB),
+      levels: USE_LEVELS.map((u) => ({ u, months: total / u, yearCost: u * YEAR_MONTHS * perGB })),
+    };
+  })
+  .filter((r): r is NonNullable<typeof r> => r != null)
+  .sort((x, y) => x.p.price - y.p.price || x.s.price - y.s.price);
+if (routes.length === 0) throw new Error('/users/light/: 没有同时提供年付小包与流量包的品牌');
+const ex = routes[0];
+const crosses = routes.map((r) => r.cross);
+const packCheaperAt = USE_LEVELS.map((u, i) => ({ u, count: routes.filter((r) => r.levels[i].yearCost < r.s.price).length }));
+// 写成一句话：有品牌的用量档逐个写家数，没有的合并成一句
+const packCheaperSome = packCheaperAt.filter((x) => x.count > 0);
+const packCheaperNone = packCheaperAt.filter((x) => x.count === 0);
+const packCheaperText = [
+  ...packCheaperSome.map((x) => `每月 ${x.u} GB 时 ${x.count} 家`),
+  ...(packCheaperNone.length > 0 ? [`每月 ${packCheaperNone.map((x) => x.u).join('、')} GB 时一家也没有`] : []),
+].join('，');
+// 在最低一档假设用量下，流量包按单价折算的一年花费低于年付小包的品牌（通常是只有大容量包的品牌）
+const cheaperAtLowest = routes.filter((r) => r.levels[0].yearCost < r.s.price);
+// 开头几组用量假设与分界用量的关系：低于全部品牌分界用量的、高于全部品牌分界用量的
+const scenarioNames = (xs: typeof usage) => names(xs.map((s) => `“${s.label}”（约 ${s.gb} GB）`));
+const belowAllCross = usage.filter((s) => s.gb < minOf(crosses));
+const aboveAllCross = usage.filter((s) => s.gb > maxOf(crosses));
+const crossText = [
+  belowAllCross.length > 0 ? `${scenarioNames(belowAllCross)}低于全部 ${routes.length} 家的分界用量` : '',
+  aboveAllCross.length > 0 ? `${scenarioNames(aboveAllCross)}${belowAllCross.length > 0 ? '则' : ''}高于全部 ${routes.length} 家的分界用量` : '',
+].filter(Boolean).join('，');
+
+// ---------- 50GB 级：每月 40–80 GB 的常规报价 ----------
+const AROUND_MIN = 40;
+const AROUND_MAX = 80;
+const TARGET_GB = 50;
+const around50 = regularOffers
+  .filter((o) => o.monthlyGB != null && o.monthlyGB >= AROUND_MIN && o.monthlyGB <= AROUND_MAX)
+  .sort((a, b) => (a.monthlyGB as number) - (b.monthlyGB as number) || a.price - b.price);
+const around50AllSmall = around50.length > 0 && around50.every((o) => o.type === 'annual-small');
+const around50PerMonth = around50.map((o) => o.perMonth).filter((v): v is number => v != null);
+// 正文写的是“小包里实付最低的”，所以只在年付小包里取
+const cover50 = around50.filter((o) => o.type === 'annual-small' && (o.monthlyGB as number) >= TARGET_GB).sort((a, b) => a.price - b.price)[0] ?? null;
+const effMonthlyAt50 = effectiveCostPerGB(smallestMonthly.price, smallestMonthlyGB, TARGET_GB);
+// 年付小包折合月费所在的预算档（取小包里折合月费最低者所在的档）；该预算页只收折合月费落在本档的小包
+const smallBand = BUDGET_BANDS.find((b) => b.key === budgetBand(Math.min(...small.map((o) => o.perMonth ?? Infinity)))) ?? null;
+const smallInBand = smallBand ? small.filter((o) => o.band === smallBand.key).length : 0;
+
+// ---------- 条款 ----------
+const packDeviceLimited = packs.filter((o) => /限\s*\d+\s*台/.test(o.note ?? '')).sort((a, b) => (a.totalGB as number) - (b.totalGB as number));
+const packDeviceBrands = [...new Set(packDeviceLimited.map((o) => o.brandName))];
+// 只统计套餐条目里单独写明的刷新方式；其余小包只有所属品牌的通用流量规则可参照
+const smallRefreshNoted = small.filter((o) => /刷新|重置/.test(o.note ?? '')).length;
+// 资料中按固定天数刷新的写法（取一条原文作例子）
+const fixedDaysNote = small.find((o) => /每\s*\d+\s*天/.test(o.note ?? ''))?.note ?? null;
+const smallCodeNo = small.filter((o) => o.discount === 'no').length;
+// 资料没写清适用范围或折扣幅度、无法判断能否用码的小包数
+const smallCodeUnknown = small.filter((o) => o.discount === 'unknown').length;
+// 资料写明可以用码的小包：列出用码后价格与优惠码的使用限制
+const smallCodeYes = small.filter((o) => o.discount === 'yes' && o.discountedPrice != null);
+const smallCodeYesText = names(
+  smallCodeYes.map((o) => {
+    const limits = discountOf(o.brandId)?.limits;
+    return `${o.brandName}「${o.planName}」（用码后 ${fmtCNY(o.discountedPrice)}${limits ? `，限制：${limits}` : ''}）`;
+  }),
+);
+
+// 本页目录（与下方各 Section 的 id 对应）
+const toc = [
+  { id: 'usage', label: '用量估算' },
+  { id: 'two-routes', label: '两条低频路线' },
+  { id: 'around-50gb', label: `${TARGET_GB}GB 套餐选择` },
+  { id: 'checklist', label: '条款与误区' },
+];
+---
+<Base path="/users/light/">
+  <p slot="lead">
+    每月只用几十 GB，或者只是偶尔用一下机场，要解决的不是哪家流量多，而是怎样少为用不完的流量付钱。本页比较两条低频路线：{small.length} 个年付小包（一次实付 {fmtCNY(minOf(smallPrices))}–{fmtCNY(maxOf(smallPrices))}）和 {packs.length} 个不限时流量包（{fmtCNY(minOf(packPrices))} 起），并回答 {TARGET_GB}GB 级的套餐该怎么选。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={`#${t.id}`} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="轻度使用机场大概是多少流量" id="usage" desc={`按每天的使用时长估算，每月按 ${MONTH_DAYS} 天计${hasHighRes ? '' : '；几组假设都不含 1080p 及以上清晰度的视频'}。`}>
+    <table class="dtable">
+      <caption>轻度用户的 {usage.length} 组用量假设 · 每小时流量取自全站统一参考值 · 估算值仅供选档参考</caption>
+      <thead>
+        <tr><th scope="col">场景</th><th scope="col">每天的使用假设</th><th scope="col" class="n">估算月流量</th></tr>
+      </thead>
+      <tbody>
+        {usage.map((s) => (
+          <tr>
+            <td class="lead" data-label="场景">{s.label}<span class="xs muted block font-normal">{s.note}</span></td>
+            <td data-label="每天的假设" class="small max-md:text-left">{describe(s.hours)}</td>
+            <td class="n" data-label="估算月流量">约 {s.gb} GB</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {usage.length} 组假设的结果从约 {round(lowGB, 0)} GB 到约 {round(highGB, 0)} GB，都在 {LIGHT_MAX_GB} GB 以内。问题在于，常规月付档里流量最少的一档也有 {fmtGB(smallestMonthlyGB)}（{smallestMonthly.brandName}「{smallestMonthly.planName}」，{fmtCNY(smallestMonthly.price)}/月）。即使按上限场景用到 {round(highGB, 0)} GB，每个月仍有 {fmtPct(1 - highGB / smallestMonthlyGB)} 的流量用不上，名义上 {fmtPerGB(smallestMonthly.perGB)} 的单价，按实际用量算是 {fmtPerGB(effAtHigh)}。所以轻度用户先要看的不是月付档，而是下面两类低流量的机场套餐。自己的用量拿不准，可以先到 <a href="/knowledge/traffic/">流量需求估算</a> 算一遍。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="两条低频路线：年付小包和不限时流量包" id="two-routes" desc="每个品牌各取实付最低的一个年付小包和一个流量包，放在一起比较。">
+    <div class="prose">
+      <p>
+        <strong>年付小包</strong>是一次付清一年，每月发放一份固定流量（{fmtGB(minOf(smallGBs))}–{fmtGB(maxOf(smallGBs))}），到刷新日重新计，当月剩下的通常不累积。<strong>不限时流量包</strong>是一次买下一个总量，用完为止，没有月份的概念。前者按时间收费，后者按用量收费。下表按每月用 {USE_LEVELS.join('、')} GB 这 {USE_LEVELS.length} 种假设，算出一个流量包能用几个月，以及照这个用量一年要买多少钱的流量。
+      </p>
+    </div>
+    {/* 七列表格：768–1023px 时收窄单元格左右内边距，并把金额、月数等短数值设为整体不折行，避免窄列里被拆开 */}
+    <table class="dtable mt-4 md:max-lg:[&_td]:px-2 md:max-lg:[&_th]:px-2">
+      <caption>同一品牌的年付小包与实付最低的流量包 · 按流量包实付金额从低到高排序，相同时按年付小包金额 · 每月用量为假设值 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌</th>
+          <th scope="col">年付小包</th>
+          <th scope="col">流量包</th>
+          {USE_LEVELS.map((u) => <th scope="col">每月 {u} GB</th>)}
+          <th scope="col" class="n">分界用量</th>
+        </tr>
+      </thead>
+      <tbody>
+        {routes.map((r) => (
+          <tr data-brand={r.b.id}>
+            <td class="lead md:break-normal" data-label="品牌"><a href={r.b.url}>{r.b.display}</a></td>
+            <td data-label="年付小包"><span><span class="whitespace-nowrap">{fmtCNY(r.s.price)}/年</span><span class="xs muted block">每月 <span class="whitespace-nowrap">{fmtGB(r.s.monthlyGB)}</span></span></span></td>
+            <td data-label="流量包"><span><span class="whitespace-nowrap">{fmtCNY(r.p.price)}</span><span class="xs muted block whitespace-nowrap">{fmtGB(r.p.totalGB)}</span></span></td>
+            {r.levels.map((k) => (
+              <td data-label={`每月用 ${k.u} GB`}>
+                <span>可用 <span class="whitespace-nowrap">{round(k.months, 1)} 个月</span><span class="xs muted block">一年约 <span class="whitespace-nowrap">{fmtCNY(k.yearCost, 0)}</span></span></span>
+              </td>
+            ))}
+            <td class="n" data-label="分界用量">约 {round(r.cross, 1)} GB/月</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="small muted mt-3">
+      可用月数 = 流量包容量 ÷ 每月用量；一年约花 = 每月用量 × {YEAR_MONTHS} × 流量包每 GB 成本，是按单价折算的数，下单时付的仍是整包的价钱；分界用量 = 年付小包金额 ÷ {YEAR_MONTHS} ÷ 流量包每 GB 成本。每月用量低于分界用量时，按量买流量包一年花得更少；高于它时，年付小包更省。
+    </p>
+    <div class="prose mt-6">
+      <h3>计算示例</h3>
+      <p>
+        以表中首行的 {ex.b.display} 为例。年付小包「{ex.s.planName}」一年 {fmtCNY(ex.s.price)}，每月 {fmtGB(ex.s.monthlyGB)}；流量包「{ex.p.planName}」{fmtGB(ex.p.totalGB)} 卖 {fmtCNY(ex.p.price)}，合 {fmtPerGB(ex.p.perGB)}。
+        {ex.levels.map((k) => `每月用 ${k.u} GB，这个包能撑 ${round(k.months, 1)} 个月，一年下来约 ${fmtCNY(k.yearCost, 0)}`).join('；')}。两条线在每月约 {round(ex.cross, 1)} GB 处交叉，用量再高，就是年付小包划算。
+      </p>
+      <p>
+        {routes.length} 家同时有两类套餐的品牌里，分界用量在约 {round(minOf(crosses), 1)} 到 {round(maxOf(crosses), 1)} GB/月之间。按一年的花费比，流量包低于年付小包的品牌数是：{packCheaperText}。
+        原因在单价：流量包按量零售，每 GB 在 {fmtCNY(minOf(packPerGBs), 2)} 到 {fmtCNY(maxOf(packPerGBs), 2)} 之间；年付小包按全年发放的流量算，只有 {fmtCNY(minOf(smallPerGBs), 2)} 到 {fmtCNY(maxOf(smallPerGBs), 2)}。
+        {cheaperAtLowest.length > 0 && `例外的 ${cheaperAtLowest.length} 家（${cheaperAtLowest.map((r) => `${sp(r.b.display)}的 ${fmtGB(r.p.totalGB)} 包 ${fmtCNY(r.p.price)}`).join('、')}）卖的是大容量包，单价低，但要先付整包的钱，按每月 ${USE_LEVELS[0]} GB 要用 ${cheaperAtLowest.map((r) => round(r.levels[0].months, 0)).filter((v, i, a) => a.indexOf(v) === i).join(' 或 ')} 个月才用得完。`}
+      </p>
+      <p>
+        由此可以得到一个简单的判断：<strong>每月稳定用到分界用量以上</strong>的人，年付小包更省，前提是确定会用满一年；<strong>每月用量低于分界用量，或者说不准哪个月会用、经常整月不碰</strong>的人，流量包更合适，因为它不会到了月底作废，但一次别买太大的容量，用的时间拖得越长，中途遇到服务或条款变化的可能越大。{crossText && `按本页开头的用量假设，${crossText}。`}{noPackBrands.length > 0 && `${sp(names(noPackBrands))}的资料中没有流量包，在${noPackBrands.length === 1 ? '这一家' : '这几家'}只能按周期购买。`}
+        全部流量包的容量、价格和设备条件见 <a href="/plans/non-expiring/">不限时流量套餐</a>，这里不重复列出。
+      </p>
+    </div>
+  </Section>
+
+  <Section title={`${TARGET_GB}GB 机场套餐选择`} id="around-50gb" desc={`筛选条件：常规报价中每月流量在 ${AROUND_MIN}–${AROUND_MAX} GB 之间的套餐。`}>
+    <OfferTable
+      rows={around50}
+      cols={['brand', 'plan', 'traffic', 'cycle', 'price', 'perGB']}
+      caption={`每月流量 ${AROUND_MIN}–${AROUND_MAX} GB 的常规报价，按每月流量从低到高排序，相同按实付金额从低到高 · 共 ${around50.length} 条 · 数据日期 ${DATA_DATE}`}
+      empty="当前资料中没有每月流量在这一区间的套餐。"
+    />
+    <div class="prose mt-6">
+      <p>
+        {around50AllSmall
+          ? `每月 ${AROUND_MIN}–${AROUND_MAX} GB 的套餐共 ${around50.length} 个，全部是只能按年购买的年付小包，折合月费 ${fmtCNY(minOf(around50PerMonth), 2)}–${fmtCNY(maxOf(around50PerMonth), 2)}。换句话说，想按月买一份 ${TARGET_GB} GB 左右的套餐，当前资料里没有；月付档最少也是 ${fmtGB(smallestMonthlyGB)}。`
+          : `每月 ${AROUND_MIN}–${AROUND_MAX} GB 的套餐共 ${around50.length} 个，购买周期见表中“购买周期”一栏。`}
+      </p>
+      <p>
+        所以 {TARGET_GB}GB 级的用量有两种买法。愿意预付一年的，{cover50 ? `每月不少于 ${TARGET_GB} GB 的小包里实付最低的是 ${cover50.brandName}「${cover50.planName}」，一年 ${fmtCNY(cover50.price)}。` : '可在上表中按流量挑选。'}
+        不想预付一年、又要按月买的，最小也是 {fmtGB(smallestMonthlyGB)} 的月付档{smallestMonthlyGB > TARGET_GB && `，只用得掉其中的 ${fmtPct(TARGET_GB / smallestMonthlyGB)}`}：{fmtCNY(smallestMonthly.price)}/月，一年 {fmtCNY(smallestMonthly.price * YEAR_MONTHS)}，按 {TARGET_GB} GB 的实际用量算是 {fmtPerGB(effMonthlyAt50)}。多付的这部分钱，买的是随时可以停的自由。全部 {small.length} 个年付小包按实付金额排序的清单见 <a href="/plans/annual/">年付套餐</a> 页{smallBand && smallInBand > 0 && <>，其中 {smallInBand} 个连同各自的刷新规则，也列在 <a href={smallBand.url}>{smallBand.label}</a> 的预算页</>}。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="要核对的条款和常见误区" id="checklist">
+    <div class="prose">
+      <ul>
+        <li><strong>流量哪天刷新。</strong>{small.length} 个年付小包里只有 {smallRefreshNoted} 个在套餐条目里单独写明了刷新方式，其余只能参照所属品牌的通用流量规则{fixedDaysNote && `；像“${fixedDaysNote}”这样按固定天数计的，与按自然月重置不是一回事`}，下单前问清。</li>
+        <li><strong>流量包能在几台设备上用。</strong>{packDeviceLimited.length > 0 ? `${sp(names(packDeviceBrands))}的流量包写明了设备上限（${names(packDeviceLimited.map((o) => `${fmtGB(o.totalGB)} 包${o.note}`))}），` : ''}其余品牌的资料没有单独说明，不能默认与周期套餐相同。</li>
+        <li><strong>{smallCodeNo * 2 > small.length ? '优惠码多半用不上。' : '优惠码未必用得上。'}</strong>{small.length} 个年付小包里，按资料写明的适用范围，优惠码用不上的有 {smallCodeNo} 个，比价时按标价算{smallCodeYes.length > 0 && `；写明可以用码的是 ${smallCodeYesText}`}{smallCodeUnknown > 0 && `；另有 ${smallCodeUnknown} 个，资料没说清能不能用码或能打几折`}。</li>
+        <li><strong>长期不登录会怎样。</strong>流量包可能一放就是一年半载，账户是否会被清理，资料都没有写，值得问一句。</li>
+      </ul>
+      <p>
+        最常见的误区有两个。一是把“不限时”理解成服务会一直在：它只表示流量没有到期日，前提是品牌还在运营，两种说法的差别见 <a href="/articles/non-expiring-vs-permanent-plans/">不限时与永久套餐的区别</a>。二是为了更低的单价买大容量：轻度用户用得慢，买多了只是把更多的钱提前交出去，这笔账见 <a href="/articles/unused-traffic-waste/">没用完的流量算不算浪费</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

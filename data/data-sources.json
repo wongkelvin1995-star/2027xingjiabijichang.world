@@ -1,0 +1,105 @@
+{
+  "sourceUpdated": "2026-12-03",
+  "currency": "CNY",
+  "timezone": "UTC+8",
+  "brandFiles": [
+    {
+      "brandId": "lingdongyun",
+      "file": "source-data/brands-md/01_灵动云.md"
+    },
+    {
+      "brandId": "muguang",
+      "file": "source-data/brands-md/02_暮光加速.md"
+    },
+    {
+      "brandId": "weifeng",
+      "file": "source-data/brands-md/03_微风网络.md"
+    },
+    {
+      "brandId": "flycat",
+      "file": "source-data/brands-md/04_飞猫云.md"
+    },
+    {
+      "brandId": "dalaoyun",
+      "file": "source-data/brands-md/05_大佬云.md"
+    },
+    {
+      "brandId": "flyv",
+      "file": "source-data/brands-md/08_飞V.md"
+    },
+    {
+      "brandId": "wavenet",
+      "file": "source-data/brands-md/09_浪网.md"
+    },
+    {
+      "brandId": "yinxingren",
+      "file": "source-data/brands-md/06_隐形人.md"
+    },
+    {
+      "brandId": "laddercloud",
+      "file": "source-data/brands-md/07_梯子云.md"
+    },
+    {
+      "brandId": "wuyou",
+      "file": "source-data/brands-md/10_无忧.md"
+    },
+    {
+      "brandId": "firefly",
+      "file": "source-data/brands-md/11_Firefly.md"
+    },
+    {
+      "brandId": "globalcloud",
+      "file": "source-data/brands-md/14_全球云.md"
+    },
+    {
+      "brandId": "lingmao",
+      "file": "source-data/brands-md/13_灵猫.md"
+    },
+    {
+      "brandId": "flashleap",
+      "file": "source-data/brands-md/16_闪跃.md"
+    },
+    {
+      "brandId": "kuajie",
+      "file": "source-data/brands-md/15_跨界.md"
+    },
+    {
+      "brandId": "sogo",
+      "file": "source-data/brands-md/17_Sogo云.md"
+    },
+    {
+      "brandId": "rabbit",
+      "file": "source-data/brands-md/12_唯兔云.md"
+    },
+    {
+      "brandId": "u1s1",
+      "file": "source-data/brands-md/20_U1S1有一说一.md"
+    },
+    {
+      "brandId": "lightspeed",
+      "file": "source-data/brands-md/19_光速云.md"
+    },
+    {
+      "brandId": "stardream",
+      "file": "source-data/brands-md/18_星岛梦.md"
+    }
+  ],
+  "kinds": [
+    {
+      "key": "品牌资料 MD",
+      "desc": "套餐价格、流量规则、设备与客户端、优惠码、客服与退款说明，来自站方整理的品牌资料库。"
+    },
+    {
+      "key": "站长提供",
+      "desc": "站长在品牌客户端内截取的节点延迟面板，部分截图由其他网站整理成分时段图（出处见图注），未经第三方复核。"
+    },
+    {
+      "key": "站长实测",
+      "desc": "站长使用 IPCheck.ing（Cloudflare 测速）等工具对单个或几个节点做的单次测速记录。"
+    },
+    {
+      "key": "品牌方提供",
+      "desc": "品牌方自行提供的测速或连通性检测结果，本站仅转录，未独立复测。"
+    }
+  ]
+}

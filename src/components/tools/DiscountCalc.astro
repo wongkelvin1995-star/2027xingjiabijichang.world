@@ -1,0 +1,50 @@
+---
+// 06 Discount Calculator · 优惠价格计算（归属页面 /knowledge/discounts/）
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '优惠价格计算' } = Astro.props;
+---
+<div class="card" data-tool="discount-calc" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">先看品牌资料里写明的优惠码条件，再选具体套餐与周期，查看这张码是否适用、折后要付多少。资料没有写明的，本工具不会替你套用折扣。</p>}
+  <div class="grid gap-4 sm:grid-cols-2">
+    <label class="field">
+      <span class="label">品牌</span>
+      <select class="input" name="brand">
+        <option value="">请选择品牌</option>
+      </select>
+    </label>
+    <label class="field">
+      <span class="label">套餐与购买周期</span>
+      <select class="input" name="offer" disabled>
+        <option value="">请先选择品牌</option>
+      </select>
+    </label>
+  </div>
+  <div class="mt-4 min-w-0" data-code-info aria-live="polite"></div>
+  <div class="mt-4 min-w-0" data-result="plan" aria-live="polite">
+    <p class="result-empty">选择品牌和套餐周期后，这里会显示原价、优惠码是否适用以及折后实付金额。</p>
+  </div>
+
+  <div class="mt-6 pt-5 border-t border-line">
+    <h4 class="text-[16px] mb-1">自由计算：任意原价与折扣</h4>
+    {!compact && <p class="small muted mb-3">适合核对结算页的金额，或计算本站未收录的活动折扣。</p>}
+    <div class="grid gap-4 grid-cols-1 xs:grid-cols-2">
+      <label class="field">
+        <span class="label">原价（元）</span>
+        <input class="input num" type="number" name="price" min="0.01" step="0.01" inputmode="decimal" placeholder="例如 204" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span class="label">折扣（几折）</span>
+        <input class="input num" type="number" name="rate" min="0.1" max="10" step="0.1" inputmode="decimal" placeholder="例如 8" autocomplete="off" />
+        <span class="xs muted">8 表示八折，8.5 表示八五折。</span>
+      </label>
+    </div>
+    <div class="mt-4 min-w-0" data-result="free" aria-live="polite">
+      <p class="result-empty">填写原价和折扣后显示折后金额。</p>
+    </div>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/discount-calc.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="discount-calc"]').forEach(init);
+</script>

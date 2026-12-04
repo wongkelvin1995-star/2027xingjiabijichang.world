@@ -1,0 +1,221 @@
+---
+// /knowledge/discounts/ 优惠码条件与折后计算（“优惠价格计算”工具的归属页，锚点 #discount-calc）。
+// 只依据资料写明的适用 / 排除 / 限制文字；折后价仅在 discount==='yes' 时给出（判定规则见 pricing.ts 的 discountApplies）。
+// “原价与折后价如何做比较决策”留给文章第 19 篇，本页负责各品牌优惠码的条件与计算。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import ClientData from '../../../components/ClientData.astro';
+import DiscountCalc from '../../../components/tools/DiscountCalc.astro';
+import { brands, discounts, regularOffers, getBrand, DATA_DATE, type Discount, type OfferRow } from '../../../lib/data.ts';
+import { fmtCNY, fmtGB, fmtPct, round } from '../../../lib/pricing.ts';
+
+const zh = (a: string, b: string) => a.localeCompare(b, 'zh-Hans-CN');
+const brandName = (id: string) => getBrand(id).display;
+const namesOf = (ds: Discount[]) => ds.map((d) => brandName(d.brandId)).join('、');
+const rateLabel = (r: number) => `${round(r * 10, 1)} 折`;
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const YEAR = 12;
+
+const rows = [...discounts].sort((a, b) => zh(brandName(a.brandId), brandName(b.brandId)));
+
+// ---------- 折扣幅度与使用限制 ----------
+const withRate = discounts.filter((d) => d.rate != null);
+const noRate = discounts.filter((d) => d.rate == null);
+const rateGroups = [...new Set(withRate.map((d) => d.rate as number))]
+  .sort((a, b) => a - b)
+  .map((r) => ({ r, label: rateLabel(r), list: withRate.filter((d) => d.rate === r) }));
+const rateSummary = rateGroups.map((g) => `${g.label} ${g.list.length} 个`).join(' · ');
+const newUser = discounts.filter((d) => /新用户|首单/.test(d.limits ?? ''));
+const otherLimits = discounts.filter((d) => d.limits != null && !/新用户|首单/.test(d.limits));
+const noLimits = discounts.filter((d) => d.limits == null);
+const onceOnly = discounts.filter((d) => /限用一次|一次性/.test(d.limits ?? ''));
+const ownerLimits = discounts.filter((d) => d.notes.some((n) => /由站长于/.test(n)));
+const notOnce = discounts.length - onceOnly.length;
+
+// ---------- 适用范围：按资料判定结果统计（与表格、工具同一口径） ----------
+type Status = 'yes' | 'no' | 'unknown' | 'mixed' | 'none';
+const statusOf = (brandId: string, pick: (o: OfferRow) => boolean): Status => {
+  const os = regularOffers.filter((o) => o.brandId === brandId && pick(o));
+  if (os.length === 0) return 'none';
+  if (os.every((o) => o.discount === 'no')) return 'no';
+  if (os.every((o) => o.discount === 'yes')) return 'yes';
+  if (os.every((o) => o.discount === 'unknown')) return 'unknown';
+  return 'mixed';
+};
+const isSmall = (o: OfferRow) => o.type === 'annual-small';
+const isPack = (o: OfferRow) => o.type === 'non-expiring';
+const isMonthly = (o: OfferRow) => o.type === 'cycle' && o.cycle === 'monthly';
+const smallHas = discounts.filter((d) => statusOf(d.brandId, isSmall) !== 'none');
+const smallNo = discounts.filter((d) => statusOf(d.brandId, isSmall) === 'no');
+const smallYes = discounts.filter((d) => statusOf(d.brandId, isSmall) === 'yes');
+const packHas = discounts.filter((d) => statusOf(d.brandId, isPack) !== 'none');
+const packNo = discounts.filter((d) => statusOf(d.brandId, isPack) === 'no');
+const monthlyNo = discounts.filter((d) => statusOf(d.brandId, isMonthly) === 'no');
+const smallMostExcluded = smallNo.length > 0 && smallNo.length >= packNo.length && smallNo.length >= monthlyNo.length;
+const longStated = discounts.filter((d) => d.rate != null && /长周期|季付及以上|所有套餐/.test(d.applies ?? ''));
+const scopeUnstated = withRate.filter((d) => d.applies == null);
+const usageLines = [...new Set(discounts.map((d) => d.usage).filter((u): u is string => Boolean(u)))];
+
+// ---------- 周期折扣：同一套餐年付价相对连续 12 个月月付 ----------
+const annualVsMonthly = regularOffers
+  .filter((o) => o.type === 'cycle' && o.cycle === 'annual')
+  .map((a) => {
+    const m = regularOffers.find((o) => o.planId === a.planId && o.cycle === 'monthly');
+    return m ? { a, m, ratio: 1 - a.price / (m.price * YEAR) } : null;
+  })
+  .filter((x): x is { a: OfferRow; m: OfferRow; ratio: number } => x != null);
+const cycleCut = annualVsMonthly.filter((x) => x.ratio > 0);
+const cycleCutBrands = new Set(cycleCut.map((x) => x.a.brandId));
+const cycleRatios = cycleCut.map((x) => x.ratio);
+
+// 示例一：资料写明可用于长周期的码，叠在年付标价上
+const exB = cycleCut
+  .filter((x) => x.a.discount === 'yes' && x.a.discountedPrice != null && /长周期/.test(discounts.find((d) => d.brandId === x.a.brandId)?.applies ?? ''))
+  .sort((x, y) => x.a.price - y.a.price)[0] ?? null;
+const exBD = exB ? discounts.find((d) => d.brandId === exB.a.brandId) ?? null : null;
+const exBTwelve = exB ? exB.m.price * YEAR : 0;
+
+// 示例二：月付标价最低、资料写明可用码的报价；同一套餐的年付对照
+const exA = regularOffers
+  .filter((o) => isMonthly(o) && o.discount === 'yes' && o.discountedPrice != null)
+  .sort((a, b) => a.price - b.price || (a.discountedPrice as number) - (b.discountedPrice as number))[0] ?? null;
+const exAD = exA ? discounts.find((d) => d.brandId === exA.brandId) ?? null : null;
+const exAOff = exA ? exA.price - (exA.discountedPrice as number) : 0;
+const exAFirstOnly = exAD != null && /新用户|首单|一次/.test(exAD.limits ?? '');
+const exAYear = exA ? (exA.discountedPrice as number) + exA.price * (YEAR - 1) : 0;
+const exAAnnual = exA ? regularOffers.find((o) => o.planId === exA.planId && o.cycle === 'annual' && o.discount === 'yes' && o.discountedPrice != null) ?? null : null;
+const exAAnnualOff = exAAnnual ? exAAnnual.price - (exAAnnual.discountedPrice as number) : 0;
+
+// 优惠码不一定带来最低花费：最便宜的年付小包 vs 用码后最便宜的月付档
+const cheapestSmall = [...regularOffers.filter(isSmall)].sort((a, b) => a.price - b.price || (b.monthlyGB ?? 0) - (a.monthlyGB ?? 0))[0] ?? null;
+const cheapestCoded = [...regularOffers.filter((o) => isMonthly(o) && o.discountedPrice != null)].sort((a, b) => (a.discountedPrice as number) - (b.discountedPrice as number))[0] ?? null;
+const smallBeatsCode = cheapestSmall != null && cheapestCoded != null && (cheapestCoded.discountedPrice as number) * YEAR > cheapestSmall.price;
+const fakeCodeWarn = brands.filter((b) => /折码|免费/.test(b.support['防骗提醒'] ?? ''));
+
+// 工具判定结果的分布（与表格、统计同一口径）
+const codedCount = regularOffers.filter((o) => o.discount === 'yes').length;
+const excludedCount = regularOffers.filter((o) => o.discount === 'no').length;
+const unknownCount = regularOffers.filter((o) => o.discount === 'unknown').length;
+---
+<Base path="/knowledge/discounts/">
+  <p slot="lead">
+    本站收录的 {discounts.length} 个优惠码中，{withRate.length} 个写明了折扣幅度，{newUser.length} 个只限新用户或首单使用，{smallNo.length} 个按资料写明的范围不能用于年付小包。下面逐条列出每个码的适用与排除范围，再说明周期折扣与优惠码叠加时怎么算；用码后到底付多少，可以用页内的优惠价格计算核对，最终以结算页为准。
+  </p>
+
+  <ClientData />
+
+  <Section title="优惠码一览" id="codes" desc="折扣幅度、适用范围、不适用范围与使用限制均摘自品牌资料原文；“资料未注明”表示资料没有写，不代表没有限制。">
+    <table class="dtable">
+      <caption>{discounts.length} 个优惠码的条件 · 按品牌名称排序（不代表推荐顺序）· 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col">优惠码</th><th scope="col">折扣幅度</th><th scope="col">适用范围</th><th scope="col">不适用</th><th scope="col">使用限制</th></tr>
+      </thead>
+      <tbody>
+        {rows.map((d) => {
+          const b = getBrand(d.brandId);
+          return (
+            <tr data-brand={b.id}>
+              <td class="lead md:whitespace-nowrap" data-label="品牌"><a href={b.url}>{b.display}</a></td>
+              <td data-label="优惠码"><code class="font-mono text-[14px] bg-navy-50 text-navy px-1.5 py-0.5 rounded">{d.code}</code></td>
+              <td class="small max-md:text-left" data-label="折扣幅度">{d.discountText ?? <span class="muted">资料未注明</span>}</td>
+              <td class="small max-md:text-left" data-label="适用范围">{d.applies ?? <span class="muted">资料未注明</span>}</td>
+              <td class="small max-md:text-left" data-label="不适用">{d.excludes ?? <span class="muted">资料未注明</span>}</td>
+              <td class="small max-md:text-left" data-label="使用限制">{d.limits ?? <span class="muted">资料未注明</span>}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </Section>
+
+  <Section title="这些优惠码的条件有什么共同点" id="patterns">
+    <ul class="grid gap-3 grid-cols-1 xs:grid-cols-2 lg:grid-cols-4">
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">写明折扣幅度</span><span class="stat-value">{withRate.length} / {discounts.length}</span><span class="xs muted">{rateSummary}</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">只限新用户或首单</span><span class="stat-value">{newUser.length} 个</span><span class="xs muted">使用限制一栏含“新用户”或“首单”</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">不适用于年付小包</span><span class="stat-value">{smallNo.length} 个</span><span class="xs muted">资料里有年付小包的品牌共 {smallHas.length} 家</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">不适用于不限时流量包</span><span class="stat-value">{packNo.length} 个</span><span class="xs muted">资料里有不限时流量包的品牌共 {packHas.length} 家</span></div></li>
+    </ul>
+    <div class="prose mt-6">
+      <p>
+        写明折扣幅度的 {withRate.length} 个码分布为：{rateSummary}。{noRate.length > 0 && `另有 ${noRate.length} 个只给了代码、没有写折扣幅度（${namesOf(noRate)}），本站不为它们计算折后价，实际金额只能在结算页填入后查看。`}
+      </p>
+      <p>
+        范围上{smallMostExcluded ? '最常见的排除对象是年付小包' : '先看年付小包'}：资料里有小包的 {smallHas.length} 家中，按适用与排除说明，{smallNo.length} 家的码用不到小包上（或直接点名排除，或只列了周期套餐的档位）{smallYes.length > 0 && `，只有 ${namesOf(smallYes)} 的码按资料可以用在小包上`}。不限时流量包的情况类似，{packHas.length} 家有流量包的品牌里，{packNo.length} 家的码不覆盖流量包。{monthlyNo.length > 0 && `${namesOf(monthlyNo)} 的码则写明不适用于月付，按月购买时用不上。`}{smallNo.length > monthlyNo.length && packNo.length > monthlyNo.length && '也就是说，码被排除得最多的是年付小包和不限时流量包这两类非周期方案，月付档被点名排除的反而少。'}
+      </p>
+      <p>
+        人群与次数方面，{newUser.length} 个码限新用户或首单{ownerLimits.length > 0 && `（其中 ${ownerLimits.length} 个码的品牌资料原文没有写使用限制，由站长补充说明为新用户一次性使用）`}{otherLimits.length > 0 && `，${otherLimits.map((d) => `${brandName(d.brandId)}写的是“${d.limits}”`).join('，')}`}{noLimits.length > 0 ? `，${noLimits.length} 个没有写任何使用限制` : ''}。明确写了只能用一次的有 {onceOnly.length} 个（{namesOf(onceOnly)}）{notOnce > 0 ? '；其余的码只写了限新用户或首单，续费时还能不能用没有交代，宜按“只有首笔能用”来估算' : ''}。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="周期折扣与优惠码能否叠加" id="stacking">
+    <div class="prose">
+      <p>
+        长周期的标价本身往往已经打过折：在同时列出月付和年付价格的套餐里，有 {cycleCutBrands.size} 家品牌的年付价低于连续 12 个月月付，少付 {fmtPct(minOf(cycleRatios))}–{fmtPct(maxOf(cycleRatios))}。优惠码能不能在这个已经打折的价格上再打一次，是结账时最容易算错的地方。
+      </p>
+      <p>
+        资料把这一点写清楚的不多：适用范围写到长周期、季付及以上或“所有套餐”的只有 {longStated.length} 个码（{namesOf(longStated)}）。{scopeUnstated.length > 0 && `还有 ${scopeUnstated.length} 个写明了折扣幅度的码，连适用范围都没有写（${namesOf(scopeUnstated)}），叠加规则更无从谈起。`}因此本站只在资料写明适用时才套用折扣，表格和工具里的折后价一律按“该周期标价 × 折扣”计算；结算页是不是这样算、能否与节日活动等其他优惠同时使用，都以结算页显示为准。
+      </p>
+      {exB && exBD && (
+        <p>
+          看一个资料写明可用于长周期的例子。{exB.a.brandName}「{exB.a.planName}」月付 {fmtCNY(exB.m.price)}，连续 12 个月是 {fmtCNY(exBTwelve)}；年付标价 {fmtCNY(exB.a.price)}，已经比月付少 {fmtPct(exB.ratio)}。在年付标价上再用码 {exBD.code}（{exBD.discountText ?? '资料未注明幅度'}），实付 {fmtCNY(exB.a.discountedPrice, 2)}，合计相当于连续月付的 {fmtPct((exB.a.discountedPrice as number) / exBTwelve)}。这是按资料推算的结果；如果结算页显示的金额与此不同，说明两种折扣没有按这个方式叠加，应以结算页为准。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  {exA && exAD && (
+    <Section title="计算示例：标价、折后价与省下的钱" id="example">
+      <div class="prose">
+        <p>
+          以月付标价最低、资料写明可以用码的 {exA.brandName}「{exA.planName}」为例：每月 {fmtGB(exA.monthlyGB)}，月付标价 {fmtCNY(exA.price, 2)}，用码 {exAD.code}（{exAD.discountText ?? '资料未注明幅度'}）后实付 {fmtCNY(exA.discountedPrice, 2)}，省 {fmtCNY(exAOff, 2)}。
+          {exAFirstOnly
+            ? `资料写明这个码“${exAD.limits}”，按只能用在首笔订单估算，连续月付一年是 ${fmtCNY(exA.discountedPrice, 2)} + ${YEAR - 1} × ${fmtCNY(exA.price, 2)} = ${fmtCNY(exAYear, 2)}，比完全不用码只少 ${fmtCNY(exAOff, 2)}。`
+            : `资料没有写明续费时能否继续用码；如果只有首笔能用，连续月付一年是 ${fmtCNY(exAYear, 2)}，比完全不用码只少 ${fmtCNY(exAOff, 2)}。`}
+        </p>
+        {exAAnnual && (
+          <p>
+            同一个码用在这一档的年付上：年付标价 {fmtCNY(exAAnnual.price, 2)}，用码后 {fmtCNY(exAAnnual.discountedPrice, 2)}，一次省下 {fmtCNY(exAAnnualOff, 2)}{exAOff > 0 && `，是月付那一笔的 ${round(exAAnnualOff / exAOff, 1)} 倍`}。省得多，只是因为一次付得多。
+          </p>
+        )}
+        <p>
+          优惠码按订单金额打折，订单越大省得越多，这正是它容易把人推向长周期的原因。但要不要一次付一年，应当由用量是否稳定、退款条款怎么写来决定（见 <a href="/knowledge/refund/">退款与消费风险</a>），而不是由优惠码能省多少钱来决定。
+        </p>
+      </div>
+    </Section>
+  )}
+
+  <Section title="优惠价格计算" id="discount-calc" desc="选择品牌和具体的套餐周期，查看资料是否写明可以用码、折后实付多少；下方的自由计算可以用来核对结算页金额。">
+    <DiscountCalc title="按套餐查询折后实付" />
+    <div class="prose mt-6">
+      <p>
+        工具对每个套餐周期给出三种状态之一：“资料写明适用”时显示折后实付和节省金额；“资料写明不适用”时按原价计算；“资料未注明适用范围”时不擅自套用折扣，只提示到结算页试填。判定规则与上方的统计相同。在当前收录的 {regularOffers.length} 条常规报价里，资料写明可以用码、能直接算出折后价的有 {codedCount} 条，写明不适用的 {excludedCount} 条，其余 {unknownCount} 条资料没有写清楚（包括优惠码没写折扣幅度的品牌）。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="有优惠码，不等于花得最少" id="not-lowest">
+    <div class="prose">
+      <p>
+        优惠码只在“已经决定买这一档”的前提下才有意义。档位本身选错了，折扣再大也省不回来。
+        {smallBeatsCode && cheapestSmall && cheapestCoded && (
+          <>
+            对每月只用几十 GB 的人，一年花得最少的方案往往是不能用码的年付小包：资料里最便宜的小包是 {cheapestSmall.brandName}「{cheapestSmall.planName}」，每月 {fmtGB(cheapestSmall.monthlyGB)}，一年 {fmtCNY(cheapestSmall.price)}{cheapestSmall.discount === 'no' && '，它的品牌优惠码写明不适用'}；而用码后最便宜的月付档 {cheapestCoded.brandName}「{cheapestCoded.planName}」，就算每个月都能用码，一年也要 {fmtCNY((cheapestCoded.discountedPrice as number) * YEAR, 2)}。当然，前提是用量确实在 {fmtGB(cheapestSmall.monthlyGB)} 以内。
+          </>
+        )}
+      </p>
+      <p>
+        另一种情况是“码”本身有问题。{fakeCodeWarn.length > 0 && `资料里 ${fakeCodeWarn.map((b) => b.display).join('、')} 专门提醒：宣称超低折扣码或免费的渠道并不是品牌本身。`}折扣远超上表范围的“内部码”，比没有码更值得警惕，识别方法见 <a href="/knowledge/privacy/">账户隐私与安全</a>。关于推广优惠码与最低价之间的关系，可以继续读 <a href="/articles/promo-code-not-always-lowest-price/">推广优惠码是否一定代表最低价格</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="资料来源与利益关系" id="disclosure">
+    <div class="prose">
+      <p>
+        本页的优惠码全部摘自本站整理的品牌资料，数据日期 {DATA_DATE}，之后可能调整或失效。{usageLines.length === 1 && `资料对每个码的使用方式写法一致：“${usageLines[0]}”。`}本站与收录品牌之间存在推广合作，品牌页上指向品牌网站的按钮是推广链接，通过它注册或购买，本站可能获得返佣，但不会影响你购买时的原价。优惠码的折扣不计入本站的性价比评分，用不用、在哪里用由你决定。完整说明见 <a href="/disclosure/">利益披露</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

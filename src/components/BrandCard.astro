@@ -1,0 +1,39 @@
+---
+// 品牌卡片（统一信息层级）：<BrandCard s={summaryOf('lingdongyun')} rank={1} />
+import type { BrandSummary } from '../lib/data.ts';
+import { DATA_DATE, brandBrief } from '../lib/data.ts';
+import { fmtCNY, fmtGB, fmtPerGB } from '../lib/pricing.ts';
+interface Props { s: BrandSummary; rank?: number; rankLabel?: string; compact?: boolean }
+const { s, rank, rankLabel = '编辑推荐', compact = false } = Astro.props;
+const b = s.brand;
+// 资料要点由结构化字段统一整理（属于品牌自述，本站未核实）；资料原文见品牌页“服务定位”
+const brief = brandBrief(b);
+---
+<article class="card h-full flex flex-col gap-3" data-brand={b.id}>
+  <header class="flex items-start gap-3">
+    {rank != null && <span class="shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-lg bg-navy text-white font-bold num" aria-label={`${rankLabel}第 ${rank} 位`}>{rank}</span>}
+    <div class="min-w-0">
+      <h3 class="!text-[18px] leading-snug"><a href={b.url} class="text-navy">{b.display}</a></h3>
+      {!compact && (
+        <div class="mt-1 space-y-0.5">
+          <p class="small text-graphite"><span class="muted">品牌资料：</span>{brief.features}</p>
+          <p class="xs muted">{brief.plans}{brief.audience && `；资料称适合：${brief.audience}`}</p>
+        </div>
+      )}
+    </div>
+  </header>
+  <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-[14px]">
+    <div><dt class="xs muted">入门月付</dt><dd class="price text-[17px]">{s.entry ? fmtCNY(s.entry.price) : '—'}<span class="xs muted font-normal"> {s.entry ? `/ ${fmtGB(s.entry.monthlyGB)}` : ''}</span></dd></div>
+    <div><dt class="xs muted">最低每GB成本</dt><dd class="num font-semibold text-navy">{fmtPerGB(s.minPerGB?.perGB)}</dd></div>
+    <div><dt class="xs muted">一年最低实付</dt><dd class="num">{s.cheapestYear ? fmtCNY(s.cheapestYear.cost) : '—'}</dd></div>
+    <div><dt class="xs muted">节点 / 协议</dt><dd>{b.network.nodeCount ? `${b.network.nodeCount}${b.network.nodeCountPlus ? '+' : ''} 个` : '未注明'}{b.network.protocol ? ` · ${b.network.protocol.split(/[、（]/)[0]}` : ''}</dd></div>
+  </dl>
+  {!compact && (
+    <p class="flex flex-wrap gap-1.5">
+      {s.hasBenchmark ? <span class="tag tag-emerald">有实测记录</span> : <span class="tag">暂无实测</span>}    </p>
+  )}
+  <footer class="mt-auto flex items-center justify-between gap-2 pt-1">
+    <a href={b.url} class="btn btn-ghost btn-sm">查看价格档案</a>
+    <span class="xs muted">更新 {DATA_DATE}</span>
+  </footer>
+</article>

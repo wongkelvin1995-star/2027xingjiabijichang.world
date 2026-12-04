@@ -1,0 +1,19 @@
+---
+// 14 Personal Plan Shortlist · 个人套餐收藏清单（归属页面 /tools/）
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '个人套餐收藏清单' } = Astro.props;
+---
+<div class="card" data-tool="shortlist" data-compact={compact ? '1' : undefined}>
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+    {!compact ? <h3>{title}</h3> : <span class="label font-medium text-navy">{title}</span>}
+    <button type="button" class="btn btn-ghost btn-sm min-h-[44px]" data-clear hidden>清空</button>
+  </div>
+  {!compact && <p class="small muted mb-4">清单只保存在你当前使用的这个浏览器里（localStorage），不会上传到服务器，也不会同步到其他设备；清除浏览器数据或使用无痕模式时清单会丢失。</p>}
+  <div class="min-w-0" data-result aria-live="polite">
+    <p class="result-empty">清单还是空的。在预算匹配等工具的结果表格里点“收藏”，对应的套餐就会出现在这里。</p>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/shortlist.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="shortlist"]').forEach(init);
+</script>

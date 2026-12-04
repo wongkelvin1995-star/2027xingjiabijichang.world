@@ -1,0 +1,38 @@
+---
+// 01 Smart Budget Finder · 预算智能匹配（归属页面 /budget/；首页可用 compact 版本）
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '预算智能匹配' } = Astro.props;
+---
+<div class="card" data-tool="budget-finder" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">填写每月愿意花的钱，工具会从已收录的常规套餐中筛出折合月费不超过预算的报价，并按每GB成本从低到高排列。</p>}
+  <div class="grid gap-4 sm:grid-cols-2">
+    <label class="field">
+      <span class="label">每月预算（元/月）</span>
+      <input class="input num" type="number" name="budget" min="1" step="1" inputmode="decimal" placeholder="例如 20" autocomplete="off" />
+      {!compact && <span class="xs muted">按折合月费比较；长周期套餐需一次付清整笔费用。</span>}
+    </label>
+    <label class="field">
+      <span class="label">每月至少多少 GB（可不填）</span>
+      <input class="input num" type="number" name="minGB" min="0" step="10" inputmode="numeric" placeholder="例如 100" autocomplete="off" />
+      {!compact && <span class="xs muted">不确定用量可先留空，或用流量需求估算工具算一个大概值。</span>}
+    </label>
+  </div>
+  <div class="field mt-4">
+    <span class="label">付款方式</span>
+    <div class="chips" role="group" aria-label="付款方式">
+      <button type="button" class="chip min-h-[44px]" data-cycle="monthly" aria-pressed="false">只看月付</button>
+      <button type="button" class="chip min-h-[44px]" data-cycle="any" aria-pressed="true">接受长周期预付</button>
+    </div>
+  </div>
+  <div class="mt-4">
+    <button type="button" class="btn btn-primary" data-run>查看匹配结果</button>
+  </div>
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">填写每月预算后，这里会列出折合月费不超过预算的已收录套餐。</p>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/budget-finder.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="budget-finder"]').forEach(init);
+</script>

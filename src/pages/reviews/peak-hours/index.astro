@@ -1,0 +1,265 @@
+---
+// /reviews/peak-hours/ 分时段实测：把节点延迟面板按一天中的时段排开，说明各时段的一般负载特点，
+// 以及“每个时段测的是不同品牌”带来的局限。与 /reviews/latency/ 使用同一批面板：那一页按品牌与地区呈现数值，
+// 本页按时间组织，不重复地区明细表。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import BenchmarkFigure from '../../../components/BenchmarkFigure.astro';
+import { benchmarks, benchmarkImages, getBrand, DATA_DATE, type Benchmark, type BenchmarkImage } from '../../../lib/data.ts';
+import { WEIGHTS } from '../../../lib/score.ts';
+import { fmtPct } from '../../../lib/pricing.ts';
+
+type Panel = Benchmark & { summary: NonNullable<Benchmark['summary']> };
+const isPanel = (t: Benchmark): t is Panel => !t.pending && t.summary != null;
+const names = (xs: string[]) => xs.join('、');
+const isNum = (v: number | null | undefined): v is number => v != null;
+const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+const cn = (n: number) => CN_DIGITS[n] ?? String(n);
+const brandOf = (t: Benchmark) => getBrand(t.brandId);
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : (t.testDateNote ?? '日期未注明'));
+const hourOf = (t: Benchmark): number | null => {
+  const m = /^(\d{1,2}):/.exec(t.testTime ?? '');
+  return m ? Number(m[1]) : null;
+};
+const srcTag = (s: string) => (s === '品牌方提供' ? 'tag-gold' : 'tag-emerald');
+
+// ---------- 时段划分（本站的阅读分组，按测试开始的整点归类）与各时段的一般负载特点 ----------
+const SLOTS: { label: string; from: number; to: number; load: string }[] = [
+  { label: '凌晨', from: 0, to: 6, load: '多数人已经休息，家庭宽带和国际出口的整体负载降到一天中较低的水平，按常理是线路最空闲的时候。不过运营商和服务商也常把设备维护、线路切换安排在深夜，偶发的中断更容易出现在这段时间，所以凌晨读数好，并不能推出凌晨一定好用。' },
+  { label: '早间', from: 6, to: 10, load: '通勤路上的手机流量、资讯和社交应用开始增多，负载由低转高；家庭宽带上的大流量视频还不多，整体离晚间峰值仍有距离。这段时间的变化，主要取决于移动网络和办公网络什么时候集中上线。' },
+  { label: '午间', from: 10, to: 13, load: '办公网络进入工作状态，访问量稳定在较高水平；中午前后还会叠加一波午休时段的视频和社交流量，形成白天的一个小高峰。邮件、在线文档、AI 工具这类跨境办公访问，也多集中在这段时间。' },
+  { label: '下午', from: 13, to: 17, load: '以办公和学习类访问为主，家庭宽带的视频流量还没有起来，通常是白天里比较平稳的一段。对白天在线办公的人来说，这个时段的表现比夜间读数更有参考意义。' },
+  { label: '傍晚', from: 17, to: 20, load: '下班、放学之后，家庭用网开始快速回升，是晚高峰的起点。国际出口的负载在这段时间逐步爬升，读数可能开始出现波动，但一般还没到一天中最拥挤的时候。' },
+  { label: '晚高峰', from: 20, to: 22, load: '家庭宽带上看视频、玩游戏的人最多，国际出口和跨境线路普遍最繁忙，很多人感觉到的“晚上变慢”多发生在这段时间。走专线的服务受公共出口拥堵的影响通常小一些，但最终仍取决于线路本身的容量和同时在线的人数。' },
+  { label: '深夜', from: 22, to: 24, load: '晚间用网的尾声，大屏视频逐渐减少，手机端的娱乐流量仍然不少，负载从峰值开始回落；回落得快还是慢，因地区和运营商而异。' },
+];
+const slotOf = (h: number | null) => SLOTS.find((s) => h != null && h >= s.from && h < s.to) ?? null;
+const EVENING_FROM = 17; // 傍晚及以后
+const ENTRY_LIKE_MS = 20; // 说明用阈值：新加坡节点地区均值低于 20 ms，更像只测到线路入口
+const MIN_DAYS = 3; // 本站对“网络稳定性”评分设定的最少测试天数（方法要求，见 /methodology/）
+const stabilityMax = WEIGHTS.find((w) => w.key === 'stability')?.max ?? null;
+
+// ---------- 记录 ----------
+const all = benchmarks.filter((t) => t.kind === 'latency-panel').sort((a, b) => (hourOf(a) ?? 99) - (hourOf(b) ?? 99) || (a.testDate ?? '').localeCompare(b.testDate ?? ''));
+const done = all.filter(isPanel);
+const pending = all.filter((t) => t.pending);
+if (done.length === 0) throw new Error('/reviews/peak-hours/: 没有可展示的延迟面板');
+const rows = all.map((t) => {
+  const h = hourOf(t);
+  return { t, h, slot: slotOf(h), anchor: `slot-${h != null ? String(h).padStart(2, '0') : t.testId}`, b: brandOf(t), panel: isPanel(t) ? t : null };
+});
+const first = rows[0];
+const last = rows[rows.length - 1];
+const slotN = rows.length;
+const brandN = new Set(all.map((t) => t.brandId)).size;
+const perBrand = new Map<string, number>();
+for (const t of all) perBrand.set(t.brandId, (perBrand.get(t.brandId) ?? 0) + 1);
+const maxPerBrand = Math.max(...perBrand.values());
+
+// ---------- “看起来像曲线”的几个原因（全部由数据计算） ----------
+const byAvg = done.filter((t) => t.summary.avgMs != null).sort((a, b) => (a.summary.avgMs as number) - (b.summary.avgMs as number));
+const low2 = byAvg.slice(0, 2);
+const highest = byAvg[byAvg.length - 1] ?? null;
+const lowAreEvening = low2.length === 2 && low2.every((t) => (hourOf(t) ?? 0) >= EVENING_FROM);
+const label = (t: Benchmark) => slotOf(hourOf(t))?.label ?? '未归类时段';
+const usInfo = done
+  .map((t) => {
+    const us = t.regions.find((r) => r.region === '美国') ?? null;
+    return { t, us, share: us && t.summary.nodes ? us.nodes / t.summary.nodes : null };
+  })
+  .filter((x) => x.us != null && x.share != null);
+const usAvgs = usInfo.map((x) => x.us?.avgMs).filter(isNum);
+const shares = usInfo.map((x) => x.share as number);
+const maxShare = usInfo.length > 0 ? usInfo.reduce((a, b) => ((b.share as number) > (a.share as number) ? b : a)) : null;
+// 每张面板里，美国节点的地区均值是否都高于该面板其他所有地区
+const usHighestAll =
+  usInfo.length > 0 &&
+  usInfo.every((x) => {
+    const usAvg = x.us?.avgMs ?? null;
+    const others = x.t.regions.filter((r) => r.region !== '美国').map((r) => r.avgMs).filter(isNum);
+    return usAvg != null && others.length > 0 && others.every((v) => usAvg > v);
+  });
+const sgOf = (t: Panel) => t.regions.find((r) => r.region === '新加坡')?.avgMs ?? null;
+const entryLike = done.filter((t) => {
+  const v = sgOf(t);
+  return v != null && v < ENTRY_LIKE_MS;
+});
+const lowMatchEntryLike = low2.length > 0 && low2.length === entryLike.length && low2.every((t) => entryLike.includes(t));
+const exact = done.filter((t) => t.testDate != null && t.testDateEnd == null);
+const ranged = done.filter((t) => t.testDate != null && t.testDateEnd != null);
+const rangeTexts = [...new Set(ranged.map(dateOf))];
+const nodeCounts = done.map((t) => t.summary.nodes).filter(isNum);
+// 同一时段（同一测试时间）有几张已取得读数的面板
+const sameSlotMax = Math.max(...[...new Set(done.map((t) => t.testTime ?? ''))].map((time) => done.filter((t) => (t.testTime ?? '') === time).length));
+
+// ---------- 资料整理方的使用建议：识别超出单次记录所能支持的说法 ----------
+const STRONG = /全天候?|全时段|零容忍掉线|零容忍/g;
+const strongWords = [...new Set(all.flatMap((t) => [...`${t.recommendedHours ?? ''}；${t.audience ?? ''}`.matchAll(STRONG)].map((m) => m[0])))];
+const adviceN = all.filter((t) => t.recommendedHours != null || t.audience != null).length;
+const pendingAdviceN = all.filter((t) => t.pending && (t.recommendedHours != null || t.audience != null)).length;
+
+// ---------- 原图：优先使用按时段整理的那一组 ----------
+const imageFor = (t: Benchmark): BenchmarkImage | null =>
+  benchmarkImages.find((i) => i.testId === t.testId && i.kind === 'latency-panel' && i.file.startsWith('peak-hour-images/')) ??
+  benchmarkImages.find((i) => i.testId === t.testId && i.kind === 'latency-panel') ??
+  null;
+type Row = (typeof rows)[number];
+const figures = rows.map((r) => ({ ...r, img: imageFor(r.t) })).filter((r): r is Row & { img: BenchmarkImage } => r.img != null);
+
+const toc = [
+  { href: '#timeline', label: '时段总表' },
+  { href: '#slots', label: '逐个时段' },
+  { href: '#not-a-curve', label: '为什么不是全天曲线' },
+  ...(figures.length > 0 ? [{ href: '#images', label: '各时段原图' }] : []),
+  { href: '#what-is-needed', label: '需要怎样的记录' },
+];
+---
+<Base path="/reviews/peak-hours/">
+  <p slot="lead">
+    本页把 {slotN} 个时段的节点延迟面板按一天里的时间顺序排开，从{first.slot?.label ?? ''} {first.t.testTime} 到{last.slot?.label ?? ''} {last.t.testTime}，并说明每个时段网络负载的一般特点。先说清楚一点：这些时段分别测的是 {brandN} 个{brandN === slotN ? '不同的' : ''}品牌{pending.length > 0 && `，其中 ${pending.length} 个时段尚待补图`}，它们拼不成任何一个品牌的全天曲线，也不能用来比较品牌在高峰期谁更稳。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={t.href} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title={`${cn(slotN)}个时段一览`} id="timeline" desc="按测试开始时间排序（北京时间）。时段描述照录原始资料。">
+    <div class="callout callout-warn mb-4" role="note">
+      <p>
+        <strong>{brandN === slotN ? '每个时段测的是不同的品牌。' : '各时段测的品牌不完全相同。'}</strong>{slotN} 个时段对应 {brandN} 个品牌，{maxPerBrand <= 1 ? '每个品牌在本表中只出现一次' : `每个品牌在本表中最多出现 ${maxPerBrand} 次`}。所以从上往下读，变的不只是时间，还有品牌、节点和测试日期；行与行之间的数字差别，不能理解为同一条线路随时间的变化，更不能用来排名。
+      </p>
+    </div>
+    <table class="dtable">
+      <caption>延迟面板按时段排列 · 来源类型：{names([...new Set(all.map((t) => t.sourceType))])} · 平均延迟只统计当次有读数的节点 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">时段（北京时间）</th><th scope="col">资料对时段的描述</th><th scope="col">测试品牌</th><th scope="col">测试日期</th><th scope="col" class="n">节点与响应率</th><th scope="col" class="n">平均延迟</th><th scope="col" class="n">最低–最高</th></tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr data-brand={r.t.brandId}>
+            <td class="lead" data-label="时段"><a href={`#${r.anchor}`}>{r.slot?.label ?? '时段'}</a><span class="num font-normal"> {r.t.testTime}</span></td>
+            <td data-label="时段描述" class="small max-md:text-left">{r.t.period ?? <span class="muted">资料未注明</span>}</td>
+            <td data-label="测试品牌"><a href={r.b.url}>{r.b.display}</a></td>
+            <td data-label="测试日期"><span class="num small">{dateOf(r.t)}</span></td>
+            {r.panel ? (
+              <>
+                <td class="n" data-label="节点与响应率">{r.panel.summary.nodes ?? '—'} 个 · {r.panel.summary.responseRate != null ? `${r.panel.summary.responseRate}%` : '—'}</td>
+                <td class="n" data-label="平均延迟">{r.panel.summary.avgMs != null ? `${r.panel.summary.avgMs} ms` : '—'}</td>
+                <td class="n" data-label="最低–最高">{r.panel.summary.minMs != null && r.panel.summary.maxMs != null ? `${r.panel.summary.minMs}–${r.panel.summary.maxMs} ms` : '—'}</td>
+              </>
+            ) : (
+              <>
+                <td class="n" data-label="节点与响应率"><span class="tag tag-warn">待补充</span></td>
+                <td class="n" data-label="平均延迟"><span class="muted">待补充</span></td>
+                <td class="n" data-label="最低–最高"><span class="muted">待补充</span></td>
+              </>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        “资料对时段的描述”是原始资料对该时段网络负载的概括，本站照录；数值栏只列整张面板的汇总，按地区的明细在 <a href="/reviews/latency/">节点延迟实测</a>。{pending.length > 0 && `${names(pending.map((t) => `${brandOf(t).display}（${t.testTime ?? '时段未注明'}）`))}的原图尚未提供，本站不会用其他时段或其他品牌的数字填进这一行，取得原图后再补。`}
+      </p>
+    </div>
+  </Section>
+
+  <Section title="逐个时段看" id="slots" desc="每个时段先说这段时间网络负载的一般特点，再列出当次记录的汇总和完整读数的位置。">
+    <div class="grid gap-4 md:grid-cols-2 items-start">
+      {rows.map((r) => (
+        <article class="card min-w-0" id={r.anchor}>
+          <header class="flex flex-wrap items-center gap-2 mb-2">
+            <h3 class="!text-[18px] mr-1">{r.slot?.label ?? '时段'}<span class="num"> {r.t.testTime}</span></h3>
+            {r.panel ? <span class:list={['tag', srcTag(r.t.sourceType)]}>{r.t.sourceType}</span> : <span class="tag tag-warn">待补充</span>}
+          </header>
+          {r.t.period && <p class="xs muted mb-2">资料对这一时段的描述：{r.t.period}</p>}
+          {r.slot && <p class="small">{r.slot.load}</p>}
+          {r.panel ? (
+            <div class="grid grid-cols-2 gap-3 my-4">
+              <div class="stat"><span class="stat-value">{r.panel.summary.nodes ?? '—'}</span><span class="stat-label">测试节点（超时 {r.panel.summary.timeouts ?? '—'}）</span></div>
+              <div class="stat"><span class="stat-value">{r.panel.summary.responseRate != null ? `${r.panel.summary.responseRate}%` : '—'}</span><span class="stat-label">当次响应率</span></div>
+              <div class="stat"><span class="stat-value">{r.panel.summary.avgMs ?? '—'}<span class="text-[14px] font-normal"> ms</span></span><span class="stat-label">平均延迟</span></div>
+              <div class="stat"><span class="stat-value">{r.panel.summary.minMs ?? '—'}–{r.panel.summary.maxMs ?? '—'}<span class="text-[14px] font-normal"> ms</span></span><span class="stat-label">最低–最高</span></div>
+            </div>
+          ) : (
+            <p class="result-empty my-4">这一时段的原图尚未提供，目前没有任何读数。</p>
+          )}
+          <p class="small">
+            当次记录：<a href={r.b.url}>{r.b.display}</a> · {r.t.sourceType} · <span class="num">{dateOf(r.t)}</span>
+            {r.panel && <> · <a href={`/reviews/latency/#${r.t.testId}`}>按地区的完整读数</a></>}
+          </p>
+        </article>
+      ))}
+    </div>
+    {adviceN > 0 && (
+      <div class="prose mt-6">
+        <p>
+          原始资料还为{adviceN === slotN ? '每个时段' : `其中 ${adviceN} 个时段`}附了“推荐时段”“适合人群”一类的使用建议，由资料整理方撰写{pendingAdviceN > 0 && `，连尚无读数的 ${pendingAdviceN} 个时段也有`}{strongWords.length > 0 && `；里面有${strongWords.map((w) => `“${w}”`).join('')}这样的说法`}。一张截图只是那个小时里的一次读数，说明不了其他时段，更说明不了每天都如此，所以本站不转载这些建议。某个时段适不适合自己，还是要以自己在那个时段连续几天的实测为准。
+        </p>
+      </div>
+    )}
+  </Section>
+
+  <Section title="为什么这不是一条全天曲线" id="not-a-curve">
+    <div class="prose">
+      {highest && low2.length === 2 && (
+        <p>
+          如果把上表的平均延迟按时间顺序连起来，会得到一个看起来很有规律的形状：读数最低的两个时段是{label(low2[0])}（{low2[0].testTime}，{low2[0].summary.avgMs} ms）和{label(low2[1])}（{low2[1].testTime}，{low2[1].summary.avgMs} ms），最高的是{label(highest)}（{highest.testTime}，{highest.summary.avgMs} ms）。{lowAreEvening && '这和“晚上更拥堵”的一般经验正好相反。'}原因不在时段本身，而在于这几行测的根本不是同一样东西：
+        </p>
+      )}
+      <ul>
+        <li><strong>品牌不同。</strong>{slotN} 个时段对应 {brandN} 个品牌，线路、节点规模、机房位置都不一样，品牌之间的差别完全可能大过时段之间的差别。</li>
+        {usInfo.length > 1 && maxShare && (
+          <li>
+            <strong>节点构成不同。</strong>美国节点在各张面板里的地区均值都在 {Math.min(...usAvgs)}–{Math.max(...usAvgs)} ms{usHighestAll ? '，而且每一张都是该面板各地区中最高的' : ''}；而美国节点在一张面板中所占的比例从 {fmtPct(Math.min(...shares))} 到 {fmtPct(Math.max(...shares))} 不等。{brandOf(maxShare.t).display}那张只测了 {maxShare.t.summary.nodes} 个节点，其中 {maxShare.us?.nodes} 个在美国。远距离节点占比越高，整张面板的平均值就越容易被拉高，这和测在几点无关。
+          </li>
+        )}
+        {entryLike.length > 0 && (
+          <li>
+            <strong>测量口径可能不同。</strong>{names(entryLike.map((t) => `${brandOf(t).display}（${label(t)}）`))}的面板上，新加坡节点的地区均值低于 {ENTRY_LIKE_MS} ms，从中国大陆出发很难有这样短的端到端往返，更像是只测到了线路入口{lowMatchEntryLike && '；而它们恰好就是上面平均延迟最低的两张'}。具体分析见 <a href="/reviews/latency/#what-it-measures">客户端延迟量的是什么</a>。
+          </li>
+        )}
+        <li><strong>日期不同。</strong>{exact.length > 0 && `${names(exact.map((t) => `${brandOf(t).display}的面板测于 ${t.testDate}`))}；`}{ranged.length > 0 && `另外 ${ranged.length} 张只知道是在 ${names(rangeTexts)}的某一天。`}不同日子的网络状况本来就有差异，连“哪一天”都不能完全对齐。</li>
+        <li><strong>{sameSlotMax <= 1 ? '每个时段只有一次。' : '重复测量太少。'}</strong>{sameSlotMax <= 1 ? '有读数的每个时段都只有一张截图' : `同一时段至多只有 ${sameSlotMax} 张截图`}，没有重复测量，无从知道这一次是常态，还是恰好碰上了特别好或特别差的时刻。被测节点数也从 {Math.min(...nodeCounts)} 个到 {Math.max(...nodeCounts)} 个不等。</li>
+      </ul>
+      <p>
+        所以，这份分时段记录能说明的是：在各自的测试时刻，这几组节点是否响应、读数大致在什么水平，以及当时有哪些节点超时。它不能说明某个时段普遍更快或更慢，不能说明某个品牌在高峰期更稳，也说明不了任何品牌的长期稳定性。为什么一次读数代表不了长期表现，见 <a href="/articles/single-speed-test-limitations/">单次测速的局限</a>。
+      </p>
+    </div>
+  </Section>
+
+  {figures.length > 0 && (
+    <Section title="各时段原图" id="images" desc="按时段排列，便于对照原始截图核对上表的汇总数字。每张图来自不同品牌、不同时段，请不要并排比较读数高低。">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 items-start">
+        {figures.map((f) => (
+          <div class="min-w-0">
+            <p class="small font-semibold text-navy mb-2"><a href={`#${f.anchor}`}>{f.slot?.label ?? '时段'} {f.t.testTime}</a> · {f.b.display}</p>
+            <BenchmarkFigure img={f.img} maxWidth={420} />
+          </div>
+        ))}
+      </div>
+    </Section>
+  )}
+
+  <Section title="要看清高峰时段的影响，需要怎样的记录" id="what-is-needed">
+    <div class="prose">
+      <p>“晚上会不会变慢”是读者最关心的问题之一。要认真回答它，记录至少要满足下面几条：</p>
+      <ol>
+        <li><strong>同一个品牌、同一份节点列表</strong>，覆盖全部 {slotN} 个时段，这样时段之间的差别才只来自时间。</li>
+        <li><strong>同一地点、同一运营商的宽带，同一个客户端和测试设置</strong>，避免把网络环境的差别误当成时段的差别。</li>
+        <li><strong>每个时段至少连续测 {MIN_DAYS} 天</strong>，工作日和周末都要有，看中位数和波动范围，而不是某一次的读数。</li>
+        <li><strong>超时和异常值照实记录</strong>，不因为读数难看就剔除，也不只截取表现好的部分。</li>
+        <li><strong>多个品牌在同一时段同时测</strong>，品牌之间才有可比的基础。</li>
+      </ol>
+      <p>
+        本站目前没有这样的记录，评分中的“网络稳定性”{stabilityMax != null && `（${stabilityMax} 分）`}因此暂不出分，说明见 <a href="/methodology/">评估标准</a>。取得同一品牌多日、多时段的记录后，本站会按测试日期补充到本页，并保留现有记录的原始日期；在那之前，不会用推测或插值去补齐空缺的时段。
+      </p>
+      <p>
+        对读者来说，比较实用的做法是先确定自己主要在哪个时段上网：晚上看视频为主，重点关注晚高峰的表现，可参考 <a href="/users/video/">影音用户的套餐选择</a>；白天办公为主，更该看白天时段，可参考 <a href="/users/work/">办公用户网络消费指南</a>。然后先买短周期，在自己的网络上、在这个时段连着测几天，比任何一张别人的截图都更有说服力。全部实测记录的索引在 <a href="/reviews/">实测档案</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

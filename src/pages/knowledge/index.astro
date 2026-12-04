@@ -1,0 +1,150 @@
+---
+// /knowledge/ 消费知识库目录：六个主题卡片（各附一项由数据算出的关键数字）、建议阅读顺序、知识库的资料范围与边界。
+// 本页只做导读，不重复子页面的表格；各主题的完整内容在 /knowledge/* 子页面。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import { brands, plans, discounts, brandFacts, DATA_DATE } from '../../lib/data.ts';
+import { USAGE_RATES, round } from '../../lib/pricing.ts';
+
+const rateOf = (key: string) => {
+  const r = USAGE_RATES.find((x) => x.key === key);
+  if (!r) throw new Error(`/knowledge/: USAGE_RATES 缺少 ${key}`);
+  return r;
+};
+const REF_SIZES = [100, 200]; // 常被问到的两个流量规格（GB/月），仅作说明
+const v1080 = rateOf('v1080');
+const refHours = round(REF_SIZES[0] / v1080.gbPerHour, 1);
+
+// ---------- 六个主题的关键数字（全部由资料计算） ----------
+const refundSupported = brands.filter((b) => brandFacts(b).refund === 'supported').length;
+const refundUnknown = brands.filter((b) => brandFacts(b).refund === 'unknown').length;
+const withRate = discounts.filter((d) => d.rate != null).length;
+const newUserOnly = discounts.filter((d) => /新用户|首单/.test(d.limits ?? '')).length;
+const noRollover = brands.filter((b) => b.trafficRules.some((r) => /不结转/.test(r))).length;
+const multUnstated = brands.filter((b) => b.network.multiplier == null).length;
+const unlimitedDevices = brands.filter((b) => brandFacts(b).unlimitedDevices).length;
+const unlimitedCycleOnly = brands.filter((b) => brandFacts(b).unlimitedDevices && /周期套餐/.test(b.devices['设备数'] ?? '')).length;
+const noSubscription = brands.filter((b) => /^(不提供|不对外发放|不再提供)/.test(b.devices['订阅链接'] ?? '')).length;
+const websiteOnly = brands.filter((b) => /仅限官网/.test(b.devices['下载渠道'] ?? '')).length;
+const payListed = brands.filter((b) => Boolean(b.support['付款方式'])).length;
+
+const topics: { url: string; title: string; summary: string; value: string; label: string; go: string }[] = [
+  {
+    url: '/knowledge/refund/',
+    title: '退款与消费风险',
+    summary: `机场多是先付钱后使用，钱付出去能不能拿回，全看品牌自己的退款条款。这一页逐家摘录退款原文、归成四类，并讲预付长周期、服务中断时怎样把损失控制住。资料完全没提退款的有 ${refundUnknown} 家。`,
+    value: `${refundSupported} 家`,
+    label: `资料写明可以申请退款（共 ${brands.length} 家）`,
+    go: '看退款条款对照',
+  },
+  {
+    url: '/knowledge/discounts/',
+    title: '优惠码与实际支付',
+    summary: `优惠码往往带着适用档位、排除项和新用户限制，码上的折扣不一定落得到你要买的那一档。这一页列出全部优惠码的条件，配有折后价计算工具；其中 ${newUserOnly} 个只限新用户或首单。`,
+    value: `${withRate} / ${discounts.length}`,
+    label: '写明了折扣幅度的优惠码',
+    go: '看优惠码条件',
+  },
+  {
+    url: '/knowledge/traffic/',
+    title: '每月流量需求',
+    summary: `选档位之前先估用量。这一页给出各类用途每小时大约消耗多少流量，用几组典型用法算出月用量，回答 ${REF_SIZES[0]}GB、${REF_SIZES[1]}GB 够不够用，并提供可以填自己时长的估算工具。`,
+    value: `约 ${refHours} 小时`,
+    label: `${REF_SIZES[0]} GB 可看的 1080p 视频（按每小时约 ${v1080.gbPerHour} GB 估算）`,
+    go: '估算我的用量',
+  },
+  {
+    url: '/knowledge/traffic-rules/',
+    title: '流量重置与倍率',
+    summary: `同样标着一份月流量，从哪天开始重置、月底剩下的能不能留到下月、某些节点会不会按倍数扣量，最后能用到的量并不一样。这一页解释这些规则，并对照各家资料的原文；没写倍率的有 ${multUnstated} 家。`,
+    value: `${noRollover} 家`,
+    label: '写明当月没用完的流量不结转到下月',
+    go: '看流量规则',
+  },
+  {
+    url: '/knowledge/device-limits/',
+    title: '设备与账户限制',
+    summary: `“不限设备”说的是能同时连几台，并不是每台设备各有一份流量。这一页整理各家的设备数、订阅链接和第三方客户端规定；不提供订阅链接、只能用品牌自家客户端的有 ${noSubscription} 家。`,
+    value: `${unlimitedDevices} / ${brands.length}`,
+    label: `资料写明不限设备数${unlimitedCycleOnly > 0 ? `（其中 ${unlimitedCycleOnly} 家限定为周期套餐）` : ''}`,
+    go: '看设备规定',
+  },
+  {
+    url: '/knowledge/privacy/',
+    title: '账户隐私与安全',
+    summary: `从注册、付款到日常使用：哪些个人信息可以少给、订阅链接为什么不能外传、怎样分辨冒充品牌的销售渠道。资料列出付款方式的有 ${payListed} 家。本站自己的隐私说明是另一页。`,
+    value: `${websiteOnly} 家`,
+    label: '资料写明客户端只能从品牌官网下载',
+    go: '看账户安全要点',
+  },
+];
+---
+<Base path="/knowledge/">
+  <p slot="lead">
+    价格表之外，机场套餐还附带一层条款：付了钱能不能退、优惠码能不能用、流量怎么算、几台设备能连、账户怎么保护。本知识库把这些条款拆成 {topics.length} 个主题，每个主题单独成页，涉及条款的逐家对照 {brands.length} 家品牌资料的原文；下面每张卡片附一项关键数字。
+  </p>
+
+  <Section title={`${topics.length} 个主题`} id="topics" desc={`“每月流量需求”一项按本站的每小时流量参考值估算，其余关键数字由 ${DATA_DATE} 的品牌资料计算；点进主题页可以看到逐家原文与计算过程。`}>
+    <ul class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {topics.map((t) => (
+        <li class="min-w-0">
+          <article class="card h-full flex flex-col gap-3">
+            <h3 class="!text-[18px]"><a href={t.url} class="text-navy">{t.title}</a></h3>
+            <p class="small">{t.summary}</p>
+            <div class="stat border-t border-line pt-3">
+              <span class="stat-label">关键数据</span>
+              <span class="stat-value">{t.value}</span>
+              <span class="xs muted">{t.label}</span>
+            </div>
+            <p class="mt-auto pt-1"><a href={t.url} class="btn btn-ghost w-full sm:w-auto">{t.go}</a></p>
+          </article>
+        </li>
+      ))}
+    </ul>
+  </Section>
+
+  <Section title="建议的阅读顺序" id="reading-order" desc="按一次购买的先后排列：先弄清要买多少，再看规则和条件，最后是付款与账户。">
+    <ol class="grid gap-3 md:grid-cols-2">
+      <li class="card card-tight flex items-start gap-3 min-w-0">
+        <span class="tag num shrink-0 mt-1" aria-hidden="true">1</span>
+        <p class="min-w-0"><a href="/knowledge/traffic/">每月流量需求</a>：先有一个大致的月用量，后面几页讲的规则才有参照，否则很难判断重置方式、设备共用对你影响多大。</p>
+      </li>
+      <li class="card card-tight flex items-start gap-3 min-w-0">
+        <span class="tag num shrink-0 mt-1" aria-hidden="true">2</span>
+        <p class="min-w-0"><a href="/knowledge/traffic-rules/">流量重置与倍率</a>：估出来的用量要放进规则里看，重置日、是否结转和倍率都会改变一份流量实际够用多久。</p>
+      </li>
+      <li class="card card-tight flex items-start gap-3 min-w-0">
+        <span class="tag num shrink-0 mt-1" aria-hidden="true">3</span>
+        <p class="min-w-0"><a href="/knowledge/device-limits/">设备与账户限制</a>：几个人、几台设备一起用，流量是合在一起扣的；客户端支不支持你手上的设备，也要在付款前确认。</p>
+      </li>
+      <li class="card card-tight flex items-start gap-3 min-w-0">
+        <span class="tag num shrink-0 mt-1" aria-hidden="true">4</span>
+        <p class="min-w-0"><a href="/knowledge/discounts/">优惠码与实际支付</a>：选定档位和周期以后再看优惠码，先确认这张码对你要买的那一档是否适用。</p>
+      </li>
+      <li class="card card-tight flex items-start gap-3 min-w-0">
+        <span class="tag num shrink-0 mt-1" aria-hidden="true">5</span>
+        <p class="min-w-0"><a href="/knowledge/refund/">退款与消费风险</a>：决定一次付几个月之前读。退款条款越模糊，越适合把首笔订单控制在一个月以内。</p>
+      </li>
+      <li class="card card-tight flex items-start gap-3 min-w-0">
+        <span class="tag num shrink-0 mt-1" aria-hidden="true">6</span>
+        <p class="min-w-0"><a href="/knowledge/privacy/">账户隐私与安全</a>：从注册那一刻起就用得上，放在最后是因为它贯穿整个使用过程，而不是因为它不重要。</p>
+      </li>
+    </ol>
+    <div class="prose mt-6">
+      <p>
+        如果“流量”“周期”“折合月费”这些词对你还比较陌生，先读 <a href="/beginners/">新手入门</a>，那里用最直白的话解释了基本概念；已经熟悉概念、想按步骤把整个购买决定走一遍的，可以直接看 <a href="/guide/">选购指南</a>，它把流量需求、流量规则、设备限制、优惠码和退款这几个主题串进了一套决策流程。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="知识库的资料范围与边界" id="scope">
+    <div class="prose">
+      <p>
+        各主题页引用的是本站整理的品牌资料，共 {brands.length} 家品牌、{plans.length} 个套餐，数据日期 {DATA_DATE}。条款类内容以摘录原文为主；资料里没有写到的，页面上一律标为“资料未注明”，不按行业惯例替品牌补全，也不把“没写”解读成“没有”或“支持”。
+      </p>
+      <p>
+        需要说明的是，本站没有逐家去验证这些条款在实际处理中是否照办，例如申请退款能否成功、流量是否准时重置；品牌也可能在数据日期之后修改规则。所以知识库能帮你知道“该问什么”，最终仍要以品牌结算页和条款原文为准。价格本身不在知识库里重复：各品牌收费见 <a href="/pricing/">价格对比</a>，档位与周期的差别见 <a href="/plans/">套餐比较</a>。如果你发现资料与品牌现行规定不一致，可以按 <a href="/contact/">联系与纠错</a> 页列出的项目整理更正信息（纠错渠道开通后公布在该页）。
+      </p>
+    </div>
+  </Section>
+</Base>

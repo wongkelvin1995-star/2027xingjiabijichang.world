@@ -1,0 +1,2389 @@
+[
+  {
+    "id": "lingdongyun-1",
+    "brandId": "lingdongyun",
+    "name": "拂风",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 100,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 20,
+      "quarterly": 57,
+      "semiannual": 108,
+      "annual": 204,
+      "biennial": 384,
+      "triennial": 540
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "拂风：100 GB/月，月付 ¥20｜季付 ¥57｜半年付 ¥108｜年付 ¥204｜两年付 ¥384｜三年付 ¥540"
+  },
+  {
+    "id": "lingdongyun-2",
+    "brandId": "lingdongyun",
+    "name": "驭浪",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 50,
+      "quarterly": 142.5,
+      "semiannual": 270,
+      "annual": 510,
+      "biennial": 960,
+      "triennial": 1350
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "驭浪：300 GB/月，月付 ¥50｜季付 ¥142.5｜半年付 ¥270｜年付 ¥510｜两年付 ¥960｜三年付 ¥1350"
+  },
+  {
+    "id": "lingdongyun-3",
+    "brandId": "lingdongyun",
+    "name": "破晓",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 700,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 100,
+      "quarterly": 285,
+      "semiannual": 540,
+      "annual": 1020,
+      "biennial": 1920,
+      "triennial": 2700
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "破晓：700 GB/月，月付 ¥100｜季付 ¥285｜半年付 ¥540｜年付 ¥1020｜两年付 ¥1920｜三年付 ¥2700"
+  },
+  {
+    "id": "lingdongyun-4",
+    "brandId": "lingdongyun",
+    "name": "凌霄",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 180,
+      "quarterly": 513,
+      "semiannual": 972,
+      "annual": 1836,
+      "biennial": 3456,
+      "triennial": 4860
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "凌霄：1500 GB/月，月付 ¥180｜季付 ¥513｜半年付 ¥972｜年付 ¥1836｜两年付 ¥3456｜三年付 ¥4860"
+  },
+  {
+    "id": "lingdongyun-5",
+    "brandId": "lingdongyun",
+    "name": "穿云（IPLC 专线）",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 70,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 99
+    },
+    "oneTimePrice": null,
+    "note": "每 30 天刷新",
+    "raw": "穿云（IPLC 专线）：70 GB/月，¥99/年（每 30 天刷新）"
+  },
+  {
+    "id": "lingdongyun-6",
+    "brandId": "lingdongyun",
+    "name": "闲云",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 150,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 199,
+    "note": null,
+    "raw": "闲云：150 GB，¥199"
+  },
+  {
+    "id": "lingdongyun-7",
+    "brandId": "lingdongyun",
+    "name": "惊云",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 400,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 499,
+    "note": null,
+    "raw": "惊云：400 GB，¥499"
+  },
+  {
+    "id": "lingdongyun-8",
+    "brandId": "lingdongyun",
+    "name": "飞云",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 800,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 899,
+    "note": null,
+    "raw": "飞云：800 GB，¥899"
+  },
+  {
+    "id": "lingdongyun-9",
+    "brandId": "lingdongyun",
+    "name": "至尊私人定制",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 680
+    },
+    "oneTimePrice": null,
+    "note": "独立带宽、专属公网 IP，约 2–3 个工作日交付",
+    "raw": "至尊私人定制：500 GB/月，¥680/月（独立带宽、专属公网 IP，约 2–3 个工作日交付）"
+  },
+  {
+    "id": "muguang-1",
+    "brandId": "muguang",
+    "name": "基础版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 120,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 20,
+      "quarterly": 57,
+      "semiannual": 108,
+      "annual": 204
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "基础版：120 GB/月，月付 ¥20｜季付 ¥57｜半年付 ¥108｜年付 ¥204"
+  },
+  {
+    "id": "muguang-2",
+    "brandId": "muguang",
+    "name": "标准版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 40,
+      "quarterly": 114,
+      "semiannual": 216,
+      "annual": 408
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "标准版：300 GB/月，月付 ¥40｜季付 ¥114｜半年付 ¥216｜年付 ¥408"
+  },
+  {
+    "id": "muguang-3",
+    "brandId": "muguang",
+    "name": "旗舰版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 700,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 100,
+      "quarterly": 285,
+      "semiannual": 540,
+      "annual": 1020
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "旗舰版：700 GB/月，月付 ¥100｜季付 ¥285｜半年付 ¥540｜年付 ¥1020"
+  },
+  {
+    "id": "muguang-4",
+    "brandId": "muguang",
+    "name": "至尊版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 180,
+      "quarterly": 513,
+      "semiannual": 972,
+      "annual": 1836
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "至尊版：1500 GB/月，月付 ¥180｜季付 ¥513｜半年付 ¥972｜年付 ¥1836"
+  },
+  {
+    "id": "muguang-5",
+    "brandId": "muguang",
+    "name": "年付轻量版",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 70,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 109
+    },
+    "oneTimePrice": null,
+    "note": "每 30 天刷新",
+    "raw": "年付轻量版：70 GB/月，¥109/年（每 30 天刷新）"
+  },
+  {
+    "id": "muguang-6",
+    "brandId": "muguang",
+    "name": "轻量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 150,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 219,
+    "note": null,
+    "raw": "轻量包：150 GB，¥219"
+  },
+  {
+    "id": "muguang-7",
+    "brandId": "muguang",
+    "name": "标准包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 400,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 529,
+    "note": null,
+    "raw": "标准包：400 GB，¥529"
+  },
+  {
+    "id": "muguang-8",
+    "brandId": "muguang",
+    "name": "大容量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 800,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 959,
+    "note": null,
+    "raw": "大容量包：800 GB，¥959"
+  },
+  {
+    "id": "muguang-9",
+    "brandId": "muguang",
+    "name": "独享私人定制节点",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 680
+    },
+    "oneTimePrice": null,
+    "note": "独立带宽、独立公网 IP，需工单咨询",
+    "raw": "独享私人定制节点：500 GB/月，¥680/月（独立带宽、独立公网 IP，需工单咨询）"
+  },
+  {
+    "id": "weifeng-1",
+    "brandId": "weifeng",
+    "name": "乘风（Riding）",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 200,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25,
+      "quarterly": 67,
+      "semiannual": 127,
+      "annual": 240
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "乘风（Riding）：200 GB/月，月付 ¥25｜季付 ¥67｜半年付 ¥127｜年付 ¥240"
+  },
+  {
+    "id": "weifeng-2",
+    "brandId": "weifeng",
+    "name": "破风（Breaking）",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 55,
+      "quarterly": 148,
+      "semiannual": 280,
+      "annual": 528
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "破风（Breaking）：500 GB/月，月付 ¥55｜季付 ¥148｜半年付 ¥280｜年付 ¥528"
+  },
+  {
+    "id": "weifeng-3",
+    "brandId": "weifeng",
+    "name": "御风（Mastery）",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1200,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 125,
+      "quarterly": 337,
+      "semiannual": 637,
+      "annual": 998
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "御风（Mastery）：1200 GB/月，月付 ¥125｜季付 ¥337｜半年付 ¥637｜年付 ¥998"
+  },
+  {
+    "id": "weifeng-4",
+    "brandId": "weifeng",
+    "name": "清风（Breeze）",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 99
+    },
+    "oneTimePrice": null,
+    "note": "从购买日起每月自动重置",
+    "raw": "清风（Breeze）：60 GB/月，¥99/年（从购买日起每月自动重置）"
+  },
+  {
+    "id": "weifeng-5",
+    "brandId": "weifeng",
+    "name": "微风·不限时",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 100,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 100,
+    "note": null,
+    "raw": "微风·不限时：100 GB，¥100"
+  },
+  {
+    "id": "weifeng-6",
+    "brandId": "weifeng",
+    "name": "信风·不限时",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 270,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 200,
+    "note": null,
+    "raw": "信风·不限时：270 GB，¥200"
+  },
+  {
+    "id": "weifeng-7",
+    "brandId": "weifeng",
+    "name": "长风·不限时",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 570,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 370,
+    "note": null,
+    "raw": "长风·不限时：570 GB，¥370"
+  },
+  {
+    "id": "flycat-1",
+    "brandId": "flycat",
+    "name": "星耀版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25,
+      "quarterly": 67,
+      "semiannual": 127,
+      "annual": 240
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "星耀版：150 GB/月，月付 ¥25｜季付 ¥67｜半年付 ¥127｜年付 ¥240"
+  },
+  {
+    "id": "flycat-2",
+    "brandId": "flycat",
+    "name": "星环版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 45,
+      "quarterly": 121,
+      "semiannual": 229,
+      "annual": 432
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "星环版：300 GB/月，月付 ¥45｜季付 ¥121｜半年付 ¥229｜年付 ¥432"
+  },
+  {
+    "id": "flycat-3",
+    "brandId": "flycat",
+    "name": "银河版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 600,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 85,
+      "quarterly": 229,
+      "semiannual": 433,
+      "annual": 816
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "银河版：600 GB/月，月付 ¥85｜季付 ¥229｜半年付 ¥433｜年付 ¥816"
+  },
+  {
+    "id": "flycat-4",
+    "brandId": "flycat",
+    "name": "宇宙版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1000,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 150,
+      "quarterly": 400,
+      "semiannual": 750,
+      "annual": 1360
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "宇宙版：1000 GB/月，月付 ¥150｜季付 ¥400｜半年付 ¥750｜年付 ¥1360"
+  },
+  {
+    "id": "flycat-5",
+    "brandId": "flycat",
+    "name": "学生版",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 50,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 84
+    },
+    "oneTimePrice": null,
+    "note": "每月自动刷新",
+    "raw": "学生版：50 GB/月，¥84/年（每月自动刷新）"
+  },
+  {
+    "id": "flycat-6",
+    "brandId": "flycat",
+    "name": "不限时套餐",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 1000,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 680,
+    "note": "用完可付费重置，¥612",
+    "raw": "不限时套餐：1000 GB，¥680（用完可付费重置，¥612）"
+  },
+  {
+    "id": "flycat-7",
+    "brandId": "flycat",
+    "name": "定制套餐",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 550
+    },
+    "oneTimePrice": null,
+    "note": "独享原生 IP、可选地区、独立带宽，细节以客服报价为准",
+    "raw": "定制套餐：500 GB/月，¥550/月（独享原生 IP、可选地区、独立带宽，细节以客服报价为准）"
+  },
+  {
+    "id": "dalaoyun-1",
+    "brandId": "dalaoyun",
+    "name": "初云·福利版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 120,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 19.99
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "初云·福利版：120 GB/月，¥19.99/月"
+  },
+  {
+    "id": "dalaoyun-2",
+    "brandId": "dalaoyun",
+    "name": "初云·进阶版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "初云·进阶版：150 GB/月，¥25/月"
+  },
+  {
+    "id": "dalaoyun-3",
+    "brandId": "dalaoyun",
+    "name": "凌云·基础版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 43,
+      "quarterly": 123,
+      "annual": 408
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "凌云·基础版：300 GB/月，月付 ¥43｜季付 ¥123｜年付 ¥408"
+  },
+  {
+    "id": "dalaoyun-4",
+    "brandId": "dalaoyun",
+    "name": "御云·高级版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 600,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 73,
+      "quarterly": 210,
+      "annual": 696
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "御云·高级版：600 GB/月，月付 ¥73｜季付 ¥210｜年付 ¥696"
+  },
+  {
+    "id": "dalaoyun-5",
+    "brandId": "dalaoyun",
+    "name": "年付活动包",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 96
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "年付活动包：60 GB/月，¥96/年"
+  },
+  {
+    "id": "dalaoyun-6",
+    "brandId": "dalaoyun",
+    "name": "闲云·随心包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 78,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 99,
+    "note": null,
+    "raw": "闲云·随心包：78 GB，¥99"
+  },
+  {
+    "id": "dalaoyun-7",
+    "brandId": "dalaoyun",
+    "name": "悠云·长享包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 160,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 199,
+    "note": null,
+    "raw": "悠云·长享包：160 GB，¥199"
+  },
+  {
+    "id": "yinxingren-1",
+    "brandId": "yinxingren",
+    "name": "白银纪元",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 144,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 24,
+      "quarterly": 68.4,
+      "semiannual": 129.6,
+      "annual": 244.8
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "白银纪元：144 GB/月，月付 ¥24｜季付 ¥68.4｜半年付 ¥129.6｜年付 ¥244.8"
+  },
+  {
+    "id": "yinxingren-2",
+    "brandId": "yinxingren",
+    "name": "黄金序列",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 360,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 48,
+      "quarterly": 136.8,
+      "semiannual": 259.2,
+      "annual": 489.6
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "黄金序列：360 GB/月，月付 ¥48｜季付 ¥136.8｜半年付 ¥259.2｜年付 ¥489.6"
+  },
+  {
+    "id": "yinxingren-3",
+    "brandId": "yinxingren",
+    "name": "铂金至臻",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 750,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 105,
+      "quarterly": 299.25,
+      "semiannual": 567,
+      "annual": 1071
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "铂金至臻：750 GB/月，月付 ¥105｜季付 ¥299.25｜半年付 ¥567｜年付 ¥1071"
+  },
+  {
+    "id": "yinxingren-4",
+    "brandId": "yinxingren",
+    "name": "钻石穹顶",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1600,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 185,
+      "quarterly": 527.25,
+      "semiannual": 999,
+      "annual": 1887
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "钻石穹顶：1600 GB/月，月付 ¥185｜季付 ¥527.25｜半年付 ¥999｜年付 ¥1887"
+  },
+  {
+    "id": "yinxingren-5",
+    "brandId": "yinxingren",
+    "name": "星耀风暴",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 80,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 109
+    },
+    "oneTimePrice": null,
+    "note": "每 30 天刷新",
+    "raw": "星耀风暴：80 GB/月，¥109/年（每 30 天刷新）"
+  },
+  {
+    "id": "yinxingren-6",
+    "brandId": "yinxingren",
+    "name": "小流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 160,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 229,
+    "note": "限 1 台设备",
+    "raw": "小流量包：160 GB，¥229（限 1 台设备）"
+  },
+  {
+    "id": "yinxingren-7",
+    "brandId": "yinxingren",
+    "name": "标准流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 420,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 549,
+    "note": "限 2 台设备",
+    "raw": "标准流量包：420 GB，¥549（限 2 台设备）"
+  },
+  {
+    "id": "yinxingren-8",
+    "brandId": "yinxingren",
+    "name": "精英流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 1000,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 1199,
+    "note": "限 3 台设备",
+    "raw": "精英流量包：1000 GB，¥1199（限 3 台设备）"
+  },
+  {
+    "id": "yinxingren-9",
+    "brandId": "yinxingren",
+    "name": "王者定制版（独享带宽）",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 680
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "王者定制版（独享带宽）：500 GB/月，¥680/月"
+  },
+  {
+    "id": "laddercloud-1",
+    "brandId": "laddercloud",
+    "name": "初阶网络·基础视界",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 125,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25,
+      "quarterly": 71.25,
+      "semiannual": 135,
+      "annual": 255
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "初阶网络·基础视界：125 GB/月，月付 ¥25｜季付 ¥71.25｜半年付 ¥135｜年付 ¥255"
+  },
+  {
+    "id": "laddercloud-2",
+    "brandId": "laddercloud",
+    "name": "中阶加速·极清多线",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 350,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 60,
+      "quarterly": 171,
+      "semiannual": 324,
+      "annual": 612
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "中阶加速·极清多线：350 GB/月，月付 ¥60｜季付 ¥171｜半年付 ¥324｜年付 ¥612"
+  },
+  {
+    "id": "laddercloud-3",
+    "brandId": "laddercloud",
+    "name": "高阶专线·全球智联",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 750,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 110,
+      "quarterly": 313.5,
+      "semiannual": 594,
+      "annual": 1122
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "高阶专线·全球智联：750 GB/月，月付 ¥110｜季付 ¥313.5｜半年付 ¥594｜年付 ¥1122"
+  },
+  {
+    "id": "laddercloud-4",
+    "brandId": "laddercloud",
+    "name": "顶阶商业·全球骨干",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1600,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 190,
+      "quarterly": 541.5,
+      "semiannual": 1026,
+      "annual": 1938
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "顶阶商业·全球骨干：1600 GB/月，月付 ¥190｜季付 ¥541.5｜半年付 ¥1026｜年付 ¥1938"
+  },
+  {
+    "id": "laddercloud-5",
+    "brandId": "laddercloud",
+    "name": "天梯随行·年度保活方案",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 89
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "天梯随行·年度保活方案：60 GB/月，¥89/年"
+  },
+  {
+    "id": "laddercloud-6",
+    "brandId": "laddercloud",
+    "name": "永不限时轻量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 120,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 169,
+    "note": null,
+    "raw": "永不限时轻量包：120 GB，¥169"
+  },
+  {
+    "id": "laddercloud-7",
+    "brandId": "laddercloud",
+    "name": "永不限时标准包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 350,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 449,
+    "note": null,
+    "raw": "永不限时标准包：350 GB，¥449"
+  },
+  {
+    "id": "laddercloud-8",
+    "brandId": "laddercloud",
+    "name": "永不限时精英包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 700,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 849,
+    "note": null,
+    "raw": "永不限时精英包：700 GB，¥849"
+  },
+  {
+    "id": "laddercloud-9",
+    "brandId": "laddercloud",
+    "name": "云端独享·私人定制专线",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 680
+    },
+    "oneTimePrice": null,
+    "note": "独享公网 IP、独立带宽，约 2–3 个工作日交付",
+    "raw": "云端独享·私人定制专线：500 GB/月，¥680/月（独享公网 IP、独立带宽，约 2–3 个工作日交付）"
+  },
+  {
+    "id": "flyv-1",
+    "brandId": "flyv",
+    "name": "入门方案",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "入门方案：150 GB/月，¥25/月"
+  },
+  {
+    "id": "flyv-2",
+    "brandId": "flyv",
+    "name": "进阶方案",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 380,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 50
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "进阶方案：380 GB/月，¥50/月"
+  },
+  {
+    "id": "flyv-3",
+    "brandId": "flyv",
+    "name": "高端方案",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 800,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 110
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "高端方案：800 GB/月，¥110/月"
+  },
+  {
+    "id": "flyv-4",
+    "brandId": "flyv",
+    "name": "商业方案",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1800,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 190
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "商业方案：1.8 TB/月，¥190/月"
+  },
+  {
+    "id": "flyv-5",
+    "brandId": "flyv",
+    "name": "年付标准轻量版",
+    "group": "年付轻量版",
+    "type": "annual-small",
+    "trafficGB": 65,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 99
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "年付标准轻量版：65 GB/月，¥99/年"
+  },
+  {
+    "id": "flyv-6",
+    "brandId": "flyv",
+    "name": "单次轻量版 · 小流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 130,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 189,
+    "note": null,
+    "raw": "单次轻量版 · 小流量包：130 GB，¥189"
+  },
+  {
+    "id": "flyv-7",
+    "brandId": "flyv",
+    "name": "单次轻量版 · 标准流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 380,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 479,
+    "note": null,
+    "raw": "单次轻量版 · 标准流量包：380 GB，¥479"
+  },
+  {
+    "id": "flyv-8",
+    "brandId": "flyv",
+    "name": "单次轻量版 · 精英流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 600,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 799,
+    "note": null,
+    "raw": "单次轻量版 · 精英流量包：600 GB，¥799"
+  },
+  {
+    "id": "flyv-9",
+    "brandId": "flyv",
+    "name": "原生 IP · 独享黄金专线",
+    "group": "独享专线",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 680
+    },
+    "oneTimePrice": null,
+    "note": "适合 TikTok、跨境电商",
+    "raw": "原生 IP · 独享黄金专线：500 GB/月，¥680/月（适合 TikTok、跨境电商）"
+  },
+  {
+    "id": "wavenet-1",
+    "brandId": "wavenet",
+    "name": "入门",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 30,
+      "quarterly": 85.5,
+      "semiannual": 162,
+      "annual": 306
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "入门：150 GB/月，月付 ¥30｜季付 ¥85.5｜半年付 ¥162｜年付 ¥306"
+  },
+  {
+    "id": "wavenet-2",
+    "brandId": "wavenet",
+    "name": "进阶",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 400,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 70,
+      "quarterly": 199.5,
+      "semiannual": 378,
+      "annual": 714
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "进阶：400 GB/月，月付 ¥70｜季付 ¥199.5｜半年付 ¥378｜年付 ¥714"
+  },
+  {
+    "id": "wavenet-3",
+    "brandId": "wavenet",
+    "name": "高端",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 800,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 120,
+      "quarterly": 342,
+      "semiannual": 648,
+      "annual": 1224
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "高端：800 GB/月，月付 ¥120｜季付 ¥342｜半年付 ¥648｜年付 ¥1224"
+  },
+  {
+    "id": "wavenet-4",
+    "brandId": "wavenet",
+    "name": "商业",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 2000,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 200,
+      "quarterly": 570,
+      "semiannual": 1080,
+      "annual": 2040
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "商业：2000 GB/月，月付 ¥200｜季付 ¥570｜半年付 ¥1080｜年付 ¥2040"
+  },
+  {
+    "id": "wavenet-5",
+    "brandId": "wavenet",
+    "name": "年付标准（全 IPLC 专线）",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 80,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 119
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "年付标准（全 IPLC 专线）：80 GB/月，¥119/年"
+  },
+  {
+    "id": "wavenet-6",
+    "brandId": "wavenet",
+    "name": "小流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 180,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 239,
+    "note": null,
+    "raw": "小流量包：180 GB，¥239"
+  },
+  {
+    "id": "wavenet-7",
+    "brandId": "wavenet",
+    "name": "标准流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 450,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 569,
+    "note": null,
+    "raw": "标准流量包：450 GB，¥569"
+  },
+  {
+    "id": "wavenet-8",
+    "brandId": "wavenet",
+    "name": "精英流量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 900,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 1099,
+    "note": null,
+    "raw": "精英流量包：900 GB，¥1099"
+  },
+  {
+    "id": "wavenet-9",
+    "brandId": "wavenet",
+    "name": "定制线路包",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 640
+    },
+    "oneTimePrice": null,
+    "note": "独享专线、独立公网 IP，约 2–3 个工作日交付",
+    "raw": "定制线路包：500 GB/月，¥640/月（独享专线、独立公网 IP，约 2–3 个工作日交付）"
+  },
+  {
+    "id": "wuyou-1",
+    "brandId": "wuyou",
+    "name": "舒心链接",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 100,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 19,
+      "quarterly": 51,
+      "annual": 182
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "舒心链接：100 GB/月，月付 ¥19｜季付 ¥51｜年付 ¥182"
+  },
+  {
+    "id": "wuyou-2",
+    "brandId": "wuyou",
+    "name": "省心链接",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 200,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 33,
+      "quarterly": 89,
+      "annual": 316
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "省心链接：200 GB/月，月付 ¥33｜季付 ¥89｜年付 ¥316"
+  },
+  {
+    "id": "wuyou-3",
+    "brandId": "wuyou",
+    "name": "随心链接",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 77,
+      "quarterly": 207,
+      "annual": 739
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "随心链接：500 GB/月，月付 ¥77｜季付 ¥207｜年付 ¥739"
+  },
+  {
+    "id": "wuyou-4",
+    "brandId": "wuyou",
+    "name": "忘忧链接",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1000,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 117,
+      "quarterly": 315,
+      "annual": 1123
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "忘忧链接：1000 GB/月，月付 ¥117｜季付 ¥315｜年付 ¥1123"
+  },
+  {
+    "id": "wuyou-5",
+    "brandId": "wuyou",
+    "name": "MINI 链接",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 40,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 79
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "MINI 链接：40 GB/月，¥79/年"
+  },
+  {
+    "id": "wuyou-6",
+    "brandId": "wuyou",
+    "name": "100G 永久不限时",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 100,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 108,
+    "note": null,
+    "raw": "100G 永久不限时：100 GB，¥108"
+  },
+  {
+    "id": "wuyou-7",
+    "brandId": "wuyou",
+    "name": "300G 永久不限时",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 300,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 298,
+    "note": null,
+    "raw": "300G 永久不限时：300 GB，¥298"
+  },
+  {
+    "id": "firefly-1",
+    "brandId": "firefly",
+    "name": "Lite",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25,
+      "quarterly": 67,
+      "annual": 240
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "Lite：150 GB/月，月付 ¥25｜季付 ¥67｜年付 ¥240"
+  },
+  {
+    "id": "firefly-2",
+    "brandId": "firefly",
+    "name": "Plus",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 45,
+      "quarterly": 121,
+      "annual": 432
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "Plus：300 GB/月，月付 ¥45｜季付 ¥121｜年付 ¥432"
+  },
+  {
+    "id": "firefly-3",
+    "brandId": "firefly",
+    "name": "Blaze",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 600,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 85,
+      "quarterly": 229,
+      "annual": 816
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "Blaze：600 GB/月，月付 ¥85｜季付 ¥229｜年付 ¥816"
+  },
+  {
+    "id": "firefly-4",
+    "brandId": "firefly",
+    "name": "Nova",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1000,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 150,
+      "quarterly": 400,
+      "annual": 1360
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "Nova：1000 GB/月，月付 ¥150｜季付 ¥400｜年付 ¥1360"
+  },
+  {
+    "id": "firefly-5",
+    "brandId": "firefly",
+    "name": "年付版",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 96
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "年付版：60 GB/月，¥96/年"
+  },
+  {
+    "id": "firefly-6",
+    "brandId": "firefly",
+    "name": "不限时套餐",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 100,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 100,
+    "note": null,
+    "raw": "不限时套餐：100 GB，¥100"
+  },
+  {
+    "id": "rabbit-1",
+    "brandId": "rabbit",
+    "name": "普通版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 19.9,
+      "quarterly": 53.9,
+      "semiannual": 101.9,
+      "annual": 191.9
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "普通版：150 GB/月，月付 ¥19.9｜季付 ¥53.9｜半年付 ¥101.9｜年付 ¥191.9"
+  },
+  {
+    "id": "rabbit-2",
+    "brandId": "rabbit",
+    "name": "进阶版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 200,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 29.9,
+      "quarterly": 80.9,
+      "semiannual": 152.9,
+      "annual": 286.9
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "进阶版：200 GB/月，月付 ¥29.9｜季付 ¥80.9｜半年付 ¥152.9｜年付 ¥286.9"
+  },
+  {
+    "id": "rabbit-3",
+    "brandId": "rabbit",
+    "name": "专业版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 59.9,
+      "quarterly": 161.9,
+      "semiannual": 305.9,
+      "annual": 547.9
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "专业版：500 GB/月，月付 ¥59.9｜季付 ¥161.9｜半年付 ¥305.9｜年付 ¥547.9"
+  },
+  {
+    "id": "rabbit-4",
+    "brandId": "rabbit",
+    "name": "至尊版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1000,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 119.9,
+      "quarterly": 323.9,
+      "semiannual": 611.9,
+      "annual": 1150.9
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "至尊版：1000 GB/月，月付 ¥119.9｜季付 ¥323.9｜半年付 ¥611.9｜年付 ¥1150.9"
+  },
+  {
+    "id": "rabbit-5",
+    "brandId": "rabbit",
+    "name": "节假日限时",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 100,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 14.9,
+      "quarterly": 40.9,
+      "semiannual": 75.9,
+      "annual": 149.9
+    },
+    "oneTimePrice": null,
+    "note": "限时开放",
+    "raw": "节假日限时：100 GB/月，月付 ¥14.9｜季付 ¥40.9｜半年付 ¥75.9｜年付 ¥149.9（限时开放）"
+  },
+  {
+    "id": "rabbit-6",
+    "brandId": "rabbit",
+    "name": "年付版限量款（全 IPLC 专线）",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 45,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 79.9
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "年付版限量款（全 IPLC 专线）：45 GB/月，¥79.9/年"
+  },
+  {
+    "id": "rabbit-7",
+    "brandId": "rabbit",
+    "name": "年付加强专线（IEPL）",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 75,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 120
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "年付加强专线（IEPL）：75 GB/月，¥120/年"
+  },
+  {
+    "id": "rabbit-8",
+    "brandId": "rabbit",
+    "name": "永久不限时",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 100,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 100,
+    "note": null,
+    "raw": "永久不限时：100 GB，¥100"
+  },
+  {
+    "id": "rabbit-9",
+    "brandId": "rabbit",
+    "name": "永久不限时",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 200,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 160,
+    "note": null,
+    "raw": "永久不限时：200 GB，¥160"
+  },
+  {
+    "id": "rabbit-10",
+    "brandId": "rabbit",
+    "name": "永久不限时",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 500,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 340,
+    "note": "续费重置 9 折",
+    "raw": "永久不限时：500 GB，¥340（续费重置 9 折）"
+  },
+  {
+    "id": "lingmao-1",
+    "brandId": "lingmao",
+    "name": "Small",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25,
+      "quarterly": 65,
+      "annual": 195
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "Small：150 GB/月，月付 ¥25｜季付 ¥65｜年付 ¥195"
+  },
+  {
+    "id": "lingmao-2",
+    "brandId": "lingmao",
+    "name": "Big",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 45,
+      "quarterly": 125,
+      "annual": 295
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "Big：300 GB/月，月付 ¥45｜季付 ¥125｜年付 ¥295"
+  },
+  {
+    "id": "lingmao-3",
+    "brandId": "lingmao",
+    "name": "年付小包",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 45,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 85
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "年付小包：45 GB/月，¥85/年"
+  },
+  {
+    "id": "lingmao-4",
+    "brandId": "lingmao",
+    "name": "大流量定制（直播、电商专线）",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": null,
+    "trafficPeriod": "once",
+    "prices": {
+      "monthly": 999
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "大流量定制（直播、电商专线）：¥999/月，细节以客服报价为准"
+  },
+  {
+    "id": "globalcloud-1",
+    "brandId": "globalcloud",
+    "name": "入门方案",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 120,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 20,
+      "quarterly": 54,
+      "semiannual": 102,
+      "annual": 192
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "入门方案：120 GB/月，月付 ¥20｜季付 ¥54｜半年付 ¥102｜年付 ¥192"
+  },
+  {
+    "id": "globalcloud-2",
+    "brandId": "globalcloud",
+    "name": "进阶方案",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 40,
+      "quarterly": 108,
+      "semiannual": 204,
+      "annual": 384
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "进阶方案：300 GB/月，月付 ¥40｜季付 ¥108｜半年付 ¥204｜年付 ¥384"
+  },
+  {
+    "id": "globalcloud-3",
+    "brandId": "globalcloud",
+    "name": "高端方案",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 700,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 100,
+      "quarterly": 270,
+      "semiannual": 510,
+      "annual": 960
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "高端方案：700 GB/月，月付 ¥100｜季付 ¥270｜半年付 ¥510｜年付 ¥960"
+  },
+  {
+    "id": "globalcloud-4",
+    "brandId": "globalcloud",
+    "name": "商业方案",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 180,
+      "quarterly": 486,
+      "semiannual": 918,
+      "annual": 1728
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "商业方案：1500 GB/月，月付 ¥180｜季付 ¥486｜半年付 ¥918｜年付 ¥1728"
+  },
+  {
+    "id": "globalcloud-5",
+    "brandId": "globalcloud",
+    "name": "轻量版（全 IPLC 专线）",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 59,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 99
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "轻量版（全 IPLC 专线）：59 GB/月，¥99/年"
+  },
+  {
+    "id": "globalcloud-6",
+    "brandId": "globalcloud",
+    "name": "不限时轻量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 100,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 100,
+    "note": null,
+    "raw": "不限时轻量包：100 GB，¥100"
+  },
+  {
+    "id": "globalcloud-7",
+    "brandId": "globalcloud",
+    "name": "不限时标准包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 400,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 360,
+    "note": null,
+    "raw": "不限时标准包：400 GB，¥360"
+  },
+  {
+    "id": "globalcloud-8",
+    "brandId": "globalcloud",
+    "name": "不限时大容量包",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 800,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 700,
+    "note": null,
+    "raw": "不限时大容量包：800 GB，¥700"
+  },
+  {
+    "id": "globalcloud-9",
+    "brandId": "globalcloud",
+    "name": "独享私人专线节点",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 680
+    },
+    "oneTimePrice": null,
+    "note": "独立带宽、独立公网 IP，约 2–3 个工作日交付",
+    "raw": "独享私人专线节点：500 GB/月，¥680/月（独立带宽、独立公网 IP，约 2–3 个工作日交付）"
+  },
+  {
+    "id": "kuajie-1",
+    "brandId": "kuajie",
+    "name": "轻云 Lite",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 120,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 20,
+      "quarterly": 54,
+      "annual": 192
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "轻云 Lite：120 GB/月，月付 ¥20｜季付 ¥54｜年付 ¥192"
+  },
+  {
+    "id": "kuajie-2",
+    "brandId": "kuajie",
+    "name": "跃云 Leap",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 330,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 40,
+      "annual": 384
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "跃云 Leap：330 GB/月，月付 ¥40｜年付 ¥384"
+  },
+  {
+    "id": "kuajie-3",
+    "brandId": "kuajie",
+    "name": "凌云 Soar",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 830,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 90,
+      "annual": 864
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "凌云 Soar：830 GB/月，月付 ¥90｜年付 ¥864"
+  },
+  {
+    "id": "kuajie-4",
+    "brandId": "kuajie",
+    "name": "无界 Infinity",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1800,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 130,
+      "annual": 1248
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "无界 Infinity：1800 GB/月，月付 ¥130｜年付 ¥1248"
+  },
+  {
+    "id": "kuajie-5",
+    "brandId": "kuajie",
+    "name": "跨界年付版",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 96
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "跨界年付版：60 GB/月，¥96/年"
+  },
+  {
+    "id": "flashleap-1",
+    "brandId": "flashleap",
+    "name": "闪动 Flicker",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 24,
+      "quarterly": 64,
+      "annual": 230
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "闪动 Flicker：150 GB/月，月付 ¥24｜季付 ¥64｜年付 ¥230"
+  },
+  {
+    "id": "flashleap-2",
+    "brandId": "flashleap",
+    "name": "飞跃 Leap",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 44,
+      "quarterly": 118,
+      "annual": 422
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "飞跃 Leap：300 GB/月，月付 ¥44｜季付 ¥118｜年付 ¥422"
+  },
+  {
+    "id": "flashleap-3",
+    "brandId": "flashleap",
+    "name": "瞬移 Teleport",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 600,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 84,
+      "quarterly": 226,
+      "annual": 806
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "瞬移 Teleport：600 GB/月，月付 ¥84｜季付 ¥226｜年付 ¥806"
+  },
+  {
+    "id": "flashleap-4",
+    "brandId": "flashleap",
+    "name": "跃迁 Warp",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1000,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 134,
+      "quarterly": 369,
+      "annual": 1315
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "跃迁 Warp：1000 GB/月，月付 ¥134｜季付 ¥369｜年付 ¥1315"
+  },
+  {
+    "id": "flashleap-5",
+    "brandId": "flashleap",
+    "name": "闪跃年付版",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 96
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "闪跃年付版：60 GB/月，¥96/年"
+  },
+  {
+    "id": "sogo-1",
+    "brandId": "sogo",
+    "name": "基础版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25,
+      "quarterly": 65,
+      "semiannual": 120,
+      "annual": 250
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "基础版：150 GB/月，月付 ¥25｜季付 ¥65｜半年付 ¥120｜年付 ¥250"
+  },
+  {
+    "id": "sogo-2",
+    "brandId": "sogo",
+    "name": "优选版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 350,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 45,
+      "quarterly": 125,
+      "semiannual": 245,
+      "annual": 485
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "优选版：350 GB/月，月付 ¥45｜季付 ¥125｜半年付 ¥245｜年付 ¥485"
+  },
+  {
+    "id": "sogo-3",
+    "brandId": "sogo",
+    "name": "强化版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 550,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 80,
+      "quarterly": 230,
+      "semiannual": 450,
+      "annual": 850
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "强化版：550 GB/月，月付 ¥80｜季付 ¥230｜半年付 ¥450｜年付 ¥850"
+  },
+  {
+    "id": "sogo-4",
+    "brandId": "sogo",
+    "name": "顶配版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1100,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 150,
+      "quarterly": 440,
+      "semiannual": 870,
+      "annual": 1750
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "顶配版：1100 GB/月，月付 ¥150｜季付 ¥440｜半年付 ¥870｜年付 ¥1750"
+  },
+  {
+    "id": "sogo-5",
+    "brandId": "sogo",
+    "name": "小包·年付版",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 98
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "小包·年付版：60 GB/月，¥98/年"
+  },
+  {
+    "id": "sogo-6",
+    "brandId": "sogo",
+    "name": "基础餐不限时版",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 120,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 120,
+    "note": null,
+    "raw": "基础餐不限时版：120 GB，¥120"
+  },
+  {
+    "id": "sogo-7",
+    "brandId": "sogo",
+    "name": "优选餐不限时版",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 250,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 220,
+    "note": null,
+    "raw": "优选餐不限时版：250 GB，¥220"
+  },
+  {
+    "id": "sogo-8",
+    "brandId": "sogo",
+    "name": "强化餐不限时版",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 500,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 450,
+    "note": null,
+    "raw": "强化餐不限时版：500 GB，¥450"
+  },
+  {
+    "id": "sogo-9",
+    "brandId": "sogo",
+    "name": "至尊餐不限时版",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 1000,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 850,
+    "note": null,
+    "raw": "至尊餐不限时版：1000 GB，¥850"
+  },
+  {
+    "id": "stardream-1",
+    "brandId": "stardream",
+    "name": "超量150G",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 150,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 25,
+      "quarterly": 75,
+      "semiannual": 135,
+      "annual": 240
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "超量150G：150 GB/月，月付 ¥25｜季付 ¥75｜半年付 ¥135｜年付 ¥240"
+  },
+  {
+    "id": "stardream-2",
+    "brandId": "stardream",
+    "name": "进阶300G",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 50,
+      "quarterly": 145,
+      "semiannual": 270,
+      "annual": 480
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "进阶300G：300 GB/月，月付 ¥50｜季付 ¥145｜半年付 ¥270｜年付 ¥480"
+  },
+  {
+    "id": "stardream-3",
+    "brandId": "stardream",
+    "name": "闪光500G",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 70,
+      "quarterly": 195,
+      "semiannual": 385,
+      "annual": 699
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "闪光500G：500 GB/月，月付 ¥70｜季付 ¥195｜半年付 ¥385｜年付 ¥699"
+  },
+  {
+    "id": "stardream-4",
+    "brandId": "stardream",
+    "name": "旗舰1T版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1000,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 130,
+      "quarterly": 370,
+      "semiannual": 699,
+      "annual": 1249
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "旗舰1T版：1000 GB/月，月付 ¥130｜季付 ¥370｜半年付 ¥699｜年付 ¥1249"
+  },
+  {
+    "id": "stardream-5",
+    "brandId": "stardream",
+    "name": "贴心小包（全 IPLC 专线）",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 96
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "贴心小包（全 IPLC 专线）：60 GB/月，¥96/年"
+  },
+  {
+    "id": "stardream-6",
+    "brandId": "stardream",
+    "name": "永久不限时 100",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 100,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 100,
+    "note": null,
+    "raw": "永久不限时 100：100 GB，¥100"
+  },
+  {
+    "id": "stardream-7",
+    "brandId": "stardream",
+    "name": "永久不限时 300",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 300,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 300,
+    "note": null,
+    "raw": "永久不限时 300：300 GB，¥300"
+  },
+  {
+    "id": "stardream-8",
+    "brandId": "stardream",
+    "name": "永久不限时 1TB",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 1000,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 600,
+    "note": "续费 9 折",
+    "raw": "永久不限时 1TB：1000 GB，¥600（续费 9 折）"
+  },
+  {
+    "id": "stardream-9",
+    "brandId": "stardream",
+    "name": "定制套餐",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 680
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "定制套餐：500 GB/月，¥680/月，细节以客服报价为准"
+  },
+  {
+    "id": "lightspeed-1",
+    "brandId": "lightspeed",
+    "name": "极速版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 138,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 23
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "极速版：138 GB/月，¥23/月"
+  },
+  {
+    "id": "lightspeed-2",
+    "brandId": "lightspeed",
+    "name": "流光版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 220,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 34
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "流光版：220 GB/月，¥34/月"
+  },
+  {
+    "id": "lightspeed-3",
+    "brandId": "lightspeed",
+    "name": "量子版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 450,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 68
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "量子版：450 GB/月，¥68/月"
+  },
+  {
+    "id": "lightspeed-4",
+    "brandId": "lightspeed",
+    "name": "无界版",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 900,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 130
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "无界版：900 GB/月，¥130/月"
+  },
+  {
+    "id": "lightspeed-5",
+    "brandId": "lightspeed",
+    "name": "轻量版",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 59,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 99
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "轻量版：59 GB/月，¥99/年"
+  },
+  {
+    "id": "lightspeed-6",
+    "brandId": "lightspeed",
+    "name": "不限时套餐",
+    "group": "不限时流量包（流量不过期，用完为止）",
+    "type": "non-expiring",
+    "trafficGB": 1000,
+    "trafficPeriod": "once",
+    "prices": {},
+    "oneTimePrice": 680,
+    "note": null,
+    "raw": "不限时套餐：1000 GB，¥680"
+  },
+  {
+    "id": "lightspeed-7",
+    "brandId": "lightspeed",
+    "name": "定制套餐（美国原生家宽 IP，全 IPLC 专线接入）",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": 500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 680
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "定制套餐（美国原生家宽 IP，全 IPLC 专线接入）：500 GB/月，¥680/月"
+  },
+  {
+    "id": "u1s1-1",
+    "brandId": "u1s1",
+    "name": "普通人真够了包",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 120,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 20,
+      "quarterly": 54,
+      "semiannual": 102,
+      "annual": 192
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "普通人真够了包：120 GB/月，月付 ¥20｜季付 ¥54｜半年付 ¥102｜年付 ¥192"
+  },
+  {
+    "id": "u1s1-2",
+    "brandId": "u1s1",
+    "name": "你以为用不到包",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 300,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 40,
+      "quarterly": 108,
+      "semiannual": 204,
+      "annual": 384
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "你以为用不到包：300 GB/月，月付 ¥40｜季付 ¥108｜半年付 ¥204｜年付 ¥384"
+  },
+  {
+    "id": "u1s1-3",
+    "brandId": "u1s1",
+    "name": "瘾大就拉满包",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 700,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 100,
+      "quarterly": 270,
+      "semiannual": 510,
+      "annual": 960
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "瘾大就拉满包：700 GB/月，月付 ¥100｜季付 ¥270｜半年付 ¥510｜年付 ¥960"
+  },
+  {
+    "id": "u1s1-4",
+    "brandId": "u1s1",
+    "name": "我全都要包",
+    "group": "周期套餐",
+    "type": "cycle",
+    "trafficGB": 1500,
+    "trafficPeriod": "month",
+    "prices": {
+      "monthly": 180,
+      "quarterly": 486,
+      "semiannual": 918,
+      "annual": 1728
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "我全都要包：1500 GB/月，月付 ¥180｜季付 ¥486｜半年付 ¥918｜年付 ¥1728"
+  },
+  {
+    "id": "u1s1-5",
+    "brandId": "u1s1",
+    "name": "就是好用包",
+    "group": "年付小包",
+    "type": "annual-small",
+    "trafficGB": 60,
+    "trafficPeriod": "month",
+    "prices": {
+      "annual": 96
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "就是好用包：60 GB/月，¥96/年"
+  },
+  {
+    "id": "u1s1-6",
+    "brandId": "u1s1",
+    "name": "定制包",
+    "group": "独享 / 定制线路",
+    "type": "dedicated",
+    "trafficGB": null,
+    "trafficPeriod": "once",
+    "prices": {
+      "monthly": 600
+    },
+    "oneTimePrice": null,
+    "note": null,
+    "raw": "定制包：流量按需定制，¥600/月"
+  }
+]

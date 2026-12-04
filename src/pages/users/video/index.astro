@@ -1,0 +1,287 @@
+---
+// /users/video/ 影音用户：各清晰度每小时流量、每天 1–3 小时的月用量、覆盖该用量的最低月付与折合每小时的花费、
+// 晚间观看要关注的条件，以及品牌资料列出的流媒体服务统计（不构成可用性承诺）。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, benchmarks, regularOffers, DATA_DATE, type OfferRow, type Benchmark } from '../../../lib/data.ts';
+import { BUDGET_BANDS, USAGE_RATES, budgetBand, estimateMonthlyGB, fmtCNY, fmtGB, fmtPerGB, round } from '../../../lib/pricing.ts';
+
+const names = (xs: string[]) => xs.join('、');
+// 品牌名后紧接中文时，以英文或数字结尾的名称留一个空格，其余直接相连
+const sp = (s: string) => (/[A-Za-z0-9]$/.test(s) ? `${s} ` : s);
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const rateOf = (key: string) => {
+  const r = USAGE_RATES.find((x) => x.key === key);
+  if (!r) throw new Error(`/users/video/: USAGE_RATES 缺少 ${key}`);
+  return r;
+};
+
+// ---------- 清晰度 × 每天时长 ----------
+const rates = ['v720', 'v1080', 'v4k', 'short'].map(rateOf);
+const HOURS = [1, 2, 3];
+const MONTH_DAYS = 30;
+const v720 = rateOf('v720');
+const v1080 = rateOf('v1080');
+const v4k = rateOf('v4k');
+// 每小时流量折算成持续码率（Mbps）：GB/小时 × 8000 ÷ 3600
+const mbpsOf = (gbPerHour: number) => round((gbPerHour * 8000) / 3600, 1);
+
+// ---------- 覆盖某一用量的最低月付（常规周期套餐的月付价） ----------
+const gbOf = (o: OfferRow) => o.monthlyGB as number;
+const monthly = regularOffers
+  .filter((o) => o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null)
+  .sort((a, b) => a.price - b.price || gbOf(b) - gbOf(a));
+if (monthly.length === 0) throw new Error('/users/video/: 没有常规月付报价');
+const coverOf = (needGB: number) => {
+  const cs = monthly.filter((o) => gbOf(o) >= needGB);
+  if (cs.length === 0) return null;
+  const ties = cs.filter((o) => o.price === cs[0].price);
+  return { price: cs[0].price, pick: ties[0], ties };
+};
+const grid = rates.map((r) => ({
+  r,
+  cells: HOURS.map((h) => {
+    const gb = estimateMonthlyGB({ [r.key]: h }, 0, MONTH_DAYS);
+    const cover = coverOf(gb);
+    // 折合每小时 = 该场景的最低月付 ÷ 当月观看小时数
+    return { h, gb, cover, perHour: cover ? cover.price / (h * MONTH_DAYS) : null };
+  }),
+}));
+const allCells = grid.flatMap((g) => g.cells);
+const allGBs = allCells.map((c) => c.gb);
+const coverPrices = allCells.map((c) => c.cover?.price).filter((v): v is number => v != null);
+// 各场景对应的最低月付套餐（同价的一并列出），去重后按每月流量从低到高
+const shortlist = [...new Map(allCells.flatMap((c) => c.cover?.ties ?? []).map((o) => [o.offerId, o])).values()].sort((a, b) => gbOf(a) - gbOf(b) || a.price - b.price);
+
+// 正文示例：同样每天 2 小时，1080p 与 4K 的差别
+const EX_HOURS = 2;
+const YEAR_MONTHS = 12;
+const cellOf = (key: string, h: number) => {
+  const c = grid.find((g) => g.r.key === key)?.cells.find((x) => x.h === h);
+  if (!c) throw new Error(`/users/video/: 缺少 ${key} × ${h} 小时的估算`);
+  return c;
+};
+const ex1080 = cellOf('v1080', EX_HOURS);
+const ex4k = cellOf('v4k', EX_HOURS);
+const ex4kOneHour = cellOf('v4k', 1);
+// 用量恰好落在档位边界时：留两成余量后的最低月付
+const HEADROOM = 1.2;
+const ex1080Slack = ex1080.cover ? gbOf(ex1080.cover.pick) - ex1080.gb : null;
+const ex1080SlackText = ex1080Slack == null ? '' : ex1080Slack < 1 ? '没有任何余量' : `余量只有 ${round(ex1080Slack, 0)} GB`;
+const ex1080Roomy = coverOf(ex1080.gb * HEADROOM);
+
+// 年付小包能看多久视频
+const smallGBs = regularOffers.filter((o) => o.type === 'annual-small' && o.monthlyGB != null).map(gbOf);
+const maxSmallGB = smallGBs.length ? maxOf(smallGBs) : null;
+const hoursPerDayOn = (gb: number, gbPerHour: number) => round(gb / gbPerHour / MONTH_DAYS, 1);
+// 名义单价最低的月付套餐：按它的单价算一小时 4K 的流量花费，以及要看多久才用得完
+const lowestUnit = monthly.filter((o) => o.perGB != null).sort((a, b) => (a.perGB as number) - (b.perGB as number) || a.price - b.price)[0] ?? null;
+const lowestUnit4k = lowestUnit
+  ? {
+      perHourNominal: v4k.gbPerHour * (lowestUnit.perGB as number),
+      hoursToUseUp: hoursPerDayOn(gbOf(lowestUnit), v4k.gbPerHour),
+      perHourAtEx: lowestUnit.price / (EX_HOURS * MONTH_DAYS),
+    }
+  : null;
+// 各场景最低月付落得最多的预算档
+const bandCount = new Map<string, number>();
+for (const p of coverPrices) bandCount.set(budgetBand(p), (bandCount.get(budgetBand(p)) ?? 0) + 1);
+const topBand = [...bandCount].sort((a, b) => b[1] - a[1])[0] as [string, number] | undefined;
+const midBand = topBand ? BUDGET_BANDS.find((b) => b.key === topBand[0]) ?? null : null;
+const midBandCount = topBand ? topBand[1] : 0;
+
+// ---------- 晚间时段的实测记录（只说明有哪些记录，不比较读数） ----------
+const EVENING_FROM = 19;
+const hourOf = (t: Benchmark) => {
+  const m = /^(\d{1,2})/.exec(t.testTime ?? '');
+  return m ? Number(m[1]) : null;
+};
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明');
+const brandName = (id: string) => brands.find((b) => b.id === id)?.display ?? id;
+const panels = benchmarks.filter((t) => t.kind === 'latency-panel' && !t.pending);
+const eveningPanels = panels.filter((t) => (hourOf(t) ?? -1) >= EVENING_FROM);
+const peakClaims = brands.filter((b) => b.trafficRules.some((r) => /高峰/.test(r)));
+// 资料写明当月流量不结转的品牌数
+const noCarry = brands.filter((b) => b.trafficRules.some((r) => /不结转/.test(r))).length;
+
+// ---------- 品牌资料列出的流媒体服务（同一服务的不同档位合并计数） ----------
+const normalize = (s: string) => s.replace(/\s*(Max|Premium)$/i, '').trim();
+const streamMap = new Map<string, Set<string>>();
+for (const b of brands) {
+  for (const s of b.media.streaming) {
+    const k = normalize(s);
+    const set = streamMap.get(k) ?? new Set<string>();
+    set.add(b.id);
+    streamMap.set(k, set);
+  }
+}
+const streamRows = [...streamMap].map(([name, set]) => ({ name, count: set.size })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+const STREAM_MIN_BRANDS = 3;
+const streamMain = streamRows.filter((r) => r.count >= STREAM_MIN_BRANDS);
+const streamRest = streamRows.filter((r) => r.count < STREAM_MIN_BRANDS);
+const withStreamList = brands.filter((b) => b.media.streaming.length > 0).length;
+const withDatedChecks = brands.filter((b) => b.media.checks.some((c) => /20\d{2}-\d{2}-\d{2}/.test(c))).length;
+const disclaimed = brands.filter((b) => /以实测为准/.test(b.media.disclaimer ?? '')).length;
+
+// 本页目录（与下方各 Section 的 id 对应）
+const toc = [
+  { id: 'rates', label: '每小时流量' },
+  { id: 'cost', label: '对应月费' },
+  { id: 'evening', label: '晚间观看' },
+  { id: 'streaming', label: '流媒体可用性' },
+  { id: 'checklist', label: '条款与误区' },
+];
+---
+<Base path="/users/video/">
+  <p slot="lead">
+    在各类日常用途里，看视频最耗流量，而清晰度的影响往往比时长更大。本页按 720p、1080p、4K 和短视频的每小时流量，算出每天看 {HOURS[0]} 到 {HOURS[HOURS.length - 1]} 小时的月用量（约 {round(minOf(allGBs), 0)}–{round(maxOf(allGBs), 0)} GB），再对应到当前机场月付套餐的最低花费，并说明晚间观看该看哪些条件、流媒体能不能看为什么只能以实测为准。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={`#${t.id}`} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="不同清晰度每小时用多少流量" id="rates" desc={`每小时流量为常见码率的近似值，实际随平台、编码和画面内容变化；每月按 ${MONTH_DAYS} 天计。`}>
+    <table class="dtable">
+      <caption>各清晰度的每小时流量与每天观看 {HOURS.join('、')} 小时的估算月用量 · 取自全站统一参考值</caption>
+      <thead>
+        <tr>
+          <th scope="col">类型</th>
+          <th scope="col" class="n">每小时</th>
+          {HOURS.map((h) => <th scope="col" class="n">每天 {h} 小时</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {grid.map((g) => (
+          <tr>
+            <td class="lead" data-label="类型">{g.r.label}</td>
+            <td class="n" data-label="每小时">约 {g.r.gbPerHour} GB</td>
+            {g.cells.map((c) => <td class="n" data-label={`每天 ${c.h} 小时`}>约 {c.gb} GB/月</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        清晰度每上一级，用量就翻几倍：1080p 每小时约 {v1080.gbPerHour} GB，是 720p 的 {round(v1080.gbPerHour / v720.gbPerHour, 1)} 倍；4K 约 {v4k.gbPerHour} GB，又是 1080p 的 {round(v4k.gbPerHour / v1080.gbPerHour, 1)} 倍。{ex4kOneHour.gb > ex1080.gb && `所以每天只看 ${ex4kOneHour.h} 小时 4K（${fmtGB(ex4kOneHour.gb)}），比每天看 ${ex1080.h} 小时 1080p（${fmtGB(ex1080.gb)}）用得还多。`}估算自己的用量时，先确定常用的清晰度，再去数时长。
+      </p>
+      <p>
+        有两个容易漏算的地方。一是播放器的“自动”清晰度，网络好的时候会自己跳到更高一档，用量随之上去；想控制流量，就把清晰度固定下来。二是短视频，它每小时的流量与 720p 相近，零碎时间刷下来并不少。除视频之外还有别的用途的话，可以到 <a href="/knowledge/traffic/">流量需求估算</a> 把各项加在一起算。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="每天看几小时，对应多少月费" id="cost" desc="对每个场景，在常规月付套餐里找出每月流量不少于该用量、月付金额最低的一个，再把这笔月付折到每小时。">
+    <table class="dtable">
+      <caption>各场景所需的最低月付与折合每小时的花费 · 折合每小时 = 月付金额 ÷ 当月观看小时数 · 只比较常规周期套餐的月付价，未计优惠码 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">类型</th>
+          {HOURS.map((h) => <th scope="col">每天 {h} 小时</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {grid.map((g) => (
+          <tr>
+            <td class="lead" data-label="类型">{g.r.label}</td>
+            {g.cells.map((c) => (
+              <td data-label={`每天 ${c.h} 小时`} class="max-md:text-left">
+                {c.cover ? (
+                  <span>
+                    <span class="price">{fmtCNY(c.cover.price)}</span>/月起
+                    <span class="xs block">合每小时约 {fmtCNY(c.perHour, 2)}</span>
+                    <span class="xs muted block">用量约 {c.gb} GB；{c.cover.pick.brandName}「{c.cover.pick.planName}」{fmtGB(c.cover.pick.monthlyGB)}{c.cover.ties.length > 1 ? ` 等 ${c.cover.ties.length} 个同价套餐` : ''}</span>
+                  </span>
+                ) : (
+                  <span class="muted">用量约 {c.gb} GB，超出当前月付套餐的最大流量</span>
+                )}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="mt-6">
+      <OfferTable
+        rows={shortlist}
+        cols={['brand', 'plan', 'traffic', 'price', 'perGB']}
+        caption={`上表各场景对应的最低月付套餐（同价的一并列出，已去重），按每月流量从低到高排序 · 共 ${shortlist.length} 条 · 数据日期 ${DATA_DATE}`}
+      />
+    </div>
+    <div class="prose mt-6">
+      <p>
+        {coverPrices.length > 0 && `表里 ${allCells.length} 个场景所需的最低月付从 ${fmtCNY(minOf(coverPrices))} 到 ${fmtCNY(maxOf(coverPrices))} 不等，拉开差距的主要是清晰度。`}{ex1080.cover && ex4k.cover && `同样每天看 ${EX_HOURS} 小时：1080p 一个月约 ${fmtGB(ex1080.gb)}，月付 ${fmtCNY(ex1080.cover.price)} 的档位就能装下；换成 4K 是 ${fmtGB(ex4k.gb)}，最低要 ${fmtCNY(ex4k.cover.price)}，一年相差 ${fmtCNY((ex4k.cover.price - ex1080.cover.price) * YEAR_MONTHS)}。`}
+        在意画质的人，预算要按清晰度而不是按时长来留。
+      </p>
+      {ex1080.perHour != null && ex4k.perHour != null && lowestUnit && lowestUnit4k && (
+        <p>
+          <strong>4K 视频的流量成本，折到每小时来看。</strong>按上表每天 {EX_HOURS} 小时对应的档位，1080p 每小时约 {fmtCNY(ex1080.perHour, 2)}，4K 约 {fmtCNY(ex4k.perHour, 2)}。只看名义单价的话，月付套餐里每 GB 成本最低的是 {lowestUnit.brandName}「{lowestUnit.planName}」（{fmtPerGB(lowestUnit.perGB)}），照这个单价，一小时 4K 的流量约合 {fmtCNY(lowestUnit4k.perHourNominal, 2)}；但它每月 {fmtGB(lowestUnit.monthlyGB)}、月付 {fmtCNY(lowestUnit.price)}，要每天看约 {lowestUnit4k.hoursToUseUp} 小时 4K 才用得完，每天只看 {EX_HOURS} 小时的话，每小时实际是 {fmtCNY(lowestUnit4k.perHourAtEx, 2)}。
+        </p>
+      )}
+      {ex1080.cover && ex1080Slack != null && ex1080Roomy && (
+        <p>
+          还要留意用量落在档位边界上的情况。每天 {EX_HOURS} 小时 1080p 的估算是 {fmtGB(ex1080.gb)}，而表中对应的套餐每月 {fmtGB(ex1080.cover.pick.monthlyGB)}，{ex1080SlackText}，周末多看几集就可能提前用完。按用量再留 {round((HEADROOM - 1) * 100, 0)}% 的余量去找，最低月付是 {fmtCNY(ex1080Roomy.price)}（{ex1080Roomy.pick.brandName}「{ex1080Roomy.pick.planName}」，{fmtGB(ex1080Roomy.pick.monthlyGB)}{ex1080Roomy.ties.length > 1 && ` 等 ${ex1080Roomy.ties.length} 个同价套餐`}）。
+        </p>
+      )}
+      {maxSmallGB != null && (
+        <p>
+          用量小的影音用户也可以看年付小包，但要清楚它的上限：当前年付小包每月最多 {fmtGB(maxSmallGB)}，按 720p 算每天约 {hoursPerDayOn(maxSmallGB, v720.gbPerHour)} 小时，按 1080p 算只有约 {hoursPerDayOn(maxSmallGB, v1080.gbPerHour)} 小时。再往上的用量档怎样比较，见 <a href="/users/heavy/">大流量用户</a> 页{midBand && <>；上表 {allCells.length} 个场景里有 {midBandCount} 个的最低月付落在预算档 <a href={midBand.url}>{midBand.label}</a>，该档的全部报价见对应页面</>}。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="晚间观看更该关注什么" id="evening">
+    <div class="prose">
+      <p>
+        影音用户的使用多集中在晚饭后到睡前，也就是通常所说的晚高峰。视频要的不是瞬间的高速，而是长时间不掉到某个速率以下：按上表的每小时流量折算，1080p 相当于持续约 {mbpsOf(v1080.gbPerHour)} Mbps，4K 约 {mbpsOf(v4k.gbPerHour)} Mbps。白天测出来的速度再高，晚上撑不住这个数，画面照样会降清晰度或者缓冲。
+      </p>
+      <p>
+        可惜这一点很难提前验证。{peakClaims.length > 0 && `${sp(names(peakClaims.map((b) => b.display)))}的资料里写了“高峰不降速”一类的话，这是品牌的表述。`}本站的 {panels.length} 张延迟面板分散在一天中的不同时段，彼此不能排名，其中测试时段在 {EVENING_FROM} 点以后的只有 {eveningPanels.length} 张{eveningPanels.length > 0 ? `（${eveningPanels.map((t) => `${brandName(t.brandId)}，${t.sourceType}，${dateOf(t)}，${t.testTime}`).join('；')}）` : ''}，而且延迟读数并不等于看视频时的速率。各时段的记录和读法见 <a href="/reviews/peak-hours/">分时段实测</a>，一次测试为什么说明不了平时的表现，见 <a href="/articles/single-speed-test-limitations/">单次测速的局限</a>。对影音用户来说，比较可靠的办法只有一个：先按月买，在自己平时看剧的钟点连着用几天，再决定要不要续长周期。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="流媒体能不能看，以实测为准" id="streaming" desc="下表统计的是品牌资料里列出的服务名称，不代表这些服务在任何时候、任何节点都能观看。">
+    <table class="dtable">
+      <caption>品牌资料列出的流媒体服务 · 同一服务的不同档位合并计数 · 按列出该服务的品牌数从多到少排序，只列 {STREAM_MIN_BRANDS} 家及以上 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">服务</th><th scope="col" class="n">资料中列出它的品牌数</th></tr>
+      </thead>
+      <tbody>
+        {streamMain.map((r) => (
+          <tr>
+            <td class="lead" data-label="服务">{r.name}</td>
+            <td class="n" data-label="列出它的品牌数">{r.count} / {brands.length}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {withStreamList === brands.length ? `${brands.length} 家品牌的资料都列了自己适用的流媒体服务` : `${brands.length} 家品牌里有 ${withStreamList} 家的资料列了自己适用的流媒体服务`}{streamRest.length > 0 && `，除表中这些之外，${names(streamRest.map((r) => r.name))} 各有不到 ${STREAM_MIN_BRANDS} 家提到`}。但这份名单只能当作品牌的自我说明来读，原因有三。其一，流媒体平台会不断调整对线路和地区的识别，今天能看不代表下个月还能看。其二，同一品牌的不同节点结果可能不同，名单并不区分节点。其三，{disclaimed} 家品牌自己的资料里也写着可用性“以实测为准”，不作持续承诺。
+      </p>
+      <p>
+        {withDatedChecks} 家品牌的资料附有带日期的检测记录（站长实测或品牌方检测），可以在各自的 <a href="/brands/">品牌资料</a> 页里看到，同样只是某一天的结果。如果某个平台对你是必需的，购买前直接问客服当前哪些节点可用，并在按月购买的那一个月里自己验证。另外请遵守所在地的法律法规和各平台的服务条款。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="影音用户选机场套餐：要核对的条款与常见误区" id="checklist">
+    <div class="prose">
+      <ul>
+        <li><strong>流量一般不结转。</strong>{noCarry} 家品牌的资料写明当月没用完的流量不留到下个月，其余没有提到结转；追剧集中的月份要单独估算。</li>
+        <li><strong>倍率与限速。</strong>看视频的线路如果按更高倍率计费，实际可用流量会相应减少；是否限速也要问清，规则见 <a href="/knowledge/traffic-rules/">流量规则</a>。</li>
+        <li><strong>多设备同时播放。</strong>电视、平板和手机一起播，用量是相加的，家里几个人共用时尤其要算。</li>
+        <li><strong>离线缓存也算流量。</strong>提前下载的剧集同样走套餐流量，下载时选的清晰度越高，用得越多。</li>
+      </ul>
+      <p>
+        最常见的误区，是拿名义流量去除以每小时流量，算出“每月能看多少小时”就下单。这个算法没有给其他用途留量，也没有考虑清晰度自动上调。先按月买一档，月底对照实际用量再调整，更稳妥。
+      </p>
+    </div>
+  </Section>
+</Base>

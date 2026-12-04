@@ -1,0 +1,114 @@
+---
+import { NAV, SITE } from '../lib/site.ts';
+import { stats } from '../lib/data.ts';
+interface Props { current: string }
+const { current } = Astro.props;
+const isActive = (url: string) => current === url || (url !== '/' && current.startsWith(url));
+---
+<header class="sticky top-0 z-40 bg-navy text-white">
+  <div class="wrap flex items-center gap-3 h-14 lg:h-16">
+    <a href="/" class="flex items-center gap-2 text-white no-underline hover:no-underline shrink-0" aria-label={`${SITE.name} 首页`}>
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#087E68"/><path d="M7 21l5-9 4 6 3-4 6 7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="9" r="2.2" fill="#C69238"/></svg>
+      <span class="font-bold text-[17px] leading-none">{SITE.name}<span class="hidden xs:inline text-[12px] font-normal opacity-70 ml-1.5">2027</span></span>
+    </a>
+    <nav aria-label="主导航" class="hidden lg:flex items-center gap-0.5 ml-2 xl:ml-4 min-w-0">
+      {NAV.map((n) => (
+        <a href={n.url} aria-current={isActive(n.url) ? 'page' : undefined} class:list={['px-1.5 xl:px-3 py-2 rounded-md text-[14px] xl:text-[15px] text-white/90 hover:text-white hover:bg-white/10 no-underline hover:no-underline whitespace-nowrap', isActive(n.url) && 'bg-white/15 !text-white font-semibold']}>{n.label}</a>
+      ))}
+    </nav>
+    <div class="ml-auto flex items-center gap-1.5 xl:gap-2">
+      <button type="button" data-search-open aria-label="搜索品牌 / 套餐" class="inline-flex items-center justify-center gap-2 h-11 min-w-11 px-3 rounded-md whitespace-nowrap shrink-0 bg-white/10 hover:bg-white/20 text-white text-[14px] cursor-pointer" aria-haspopup="dialog">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <span class="hidden sm:inline lg:hidden xl:inline">搜索品牌 / 套餐</span><span class="sm:hidden">搜索</span>
+      </button>
+      <!-- 个人中心：本站没有账号系统，面板里只汇总保存在本机浏览器的收藏与常用工具。640px 以下放进移动端菜单 -->
+      <div class="relative hidden sm:block">
+        <button type="button" data-user-toggle class="relative inline-flex items-center justify-center gap-1.5 h-11 min-w-11 px-2.5 rounded-md bg-white/10 hover:bg-white/20 text-white text-[14px] cursor-pointer" aria-expanded="false" aria-controls="user-panel" aria-haspopup="true" aria-label="个人中心">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+          <span class="hidden 2xl:inline">个人中心</span>
+          <span data-shortlist-badge hidden class="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-emerald text-white text-[12px] leading-5 text-center num"></span>
+        </button>
+        <div id="user-panel" hidden class="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] bg-white text-graphite rounded-xl shadow-2xl border border-line p-4 z-50">
+          <p class="font-semibold text-navy text-[16px] mb-1">个人中心</p>
+          <p class="xs muted mb-3">本站不设账号与登录。收藏只保存在你正在使用的这个浏览器里，不会上传。</p>
+          <ul class="text-[15px]">
+            <li><a href="/tools/#shortlist" class="flex items-center justify-between min-h-11 px-2 rounded-md hover:bg-mist no-underline">我的收藏清单<span class="small muted"><span data-shortlist-count>0</span> 条</span></a></li>
+            <li><a href="/budget/" class="flex items-center min-h-11 px-2 rounded-md hover:bg-mist no-underline">按预算找套餐</a></li>
+            <li><a href="/calculator/" class="flex items-center min-h-11 px-2 rounded-md hover:bg-mist no-underline">费用计算器</a></li>
+            <li><a href="/tools/" class="flex items-center min-h-11 px-2 rounded-md hover:bg-mist no-underline">全部消费工具</a></li>
+            <li><a href={SITE.telegram} target="_blank" rel="nofollow noopener noreferrer" class="flex items-center gap-2 min-h-11 px-2 rounded-md hover:bg-mist no-underline">Telegram 交流群<span class="xs muted">（新窗口）</span></a></li>
+          </ul>
+        </div>
+      </div>
+      <a href={SITE.telegram} target="_blank" rel="nofollow noopener noreferrer" class="hidden sm:inline-flex items-center justify-center h-11 w-11 rounded-md bg-white/10 hover:bg-white/20 text-white no-underline hover:no-underline" aria-label="加入 Telegram 交流群（新窗口打开）" title="Telegram 交流群">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.94 4.66 18.9 19.01c-.23 1.01-.83 1.26-1.68.78l-4.64-3.42-2.24 2.15c-.25.25-.46.46-.94.46l.33-4.73 8.6-7.77c.37-.33-.08-.52-.58-.19L7.12 12.98 2.54 11.55c-1-.31-1.01-1 .21-1.48l17.9-6.9c.83-.31 1.56.19 1.29 1.49z"/></svg>
+      </a>
+      <button type="button" data-nav-toggle class="lg:hidden inline-flex items-center justify-center h-11 w-11 rounded-md bg-white/10 hover:bg-white/20 cursor-pointer" aria-expanded="false" aria-controls="mobile-nav" aria-label="打开导航菜单">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </div>
+  <nav id="mobile-nav" aria-label="移动端导航" class="lg:hidden hidden border-t border-white/15 bg-navy">
+    <div class="wrap grid grid-cols-2 gap-1 pt-3 sm:hidden">
+      <a href="/tools/#shortlist" class="flex items-center gap-2 px-3 py-2.5 rounded-md text-[15px] text-white/90 no-underline bg-white/10 hover:bg-white/15">个人中心<span class="text-[12px] opacity-75">收藏 <span data-shortlist-count>0</span></span></a>
+      <a href={SITE.telegram} target="_blank" rel="nofollow noopener noreferrer" class="flex items-center gap-2 px-3 py-2.5 rounded-md text-[15px] text-white/90 no-underline bg-white/10 hover:bg-white/15"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.94 4.66 18.9 19.01c-.23 1.01-.83 1.26-1.68.78l-4.64-3.42-2.24 2.15c-.25.25-.46.46-.94.46l.33-4.73 8.6-7.77c.37-.33-.08-.52-.58-.19L7.12 12.98 2.54 11.55c-1-.31-1.01-1 .21-1.48l17.9-6.9c.83-.31 1.56.19 1.29 1.49z"/></svg>TG 交流群</a>
+    </div>
+    <ul class="wrap grid grid-cols-2 xs:grid-cols-3 gap-1 py-3">
+      {NAV.map((n) => (
+        <li><a href={n.url} aria-current={isActive(n.url) ? 'page' : undefined} class:list={['block px-3 py-2.5 rounded-md text-[15px] text-white/90 no-underline hover:bg-white/10', isActive(n.url) && 'bg-white/15 font-semibold']}>{n.label}</a></li>
+      ))}
+    </ul>
+  </nav>
+</header>
+
+<dialog id="site-search" class="m-0 w-full max-w-none h-full max-h-none bg-transparent p-0 backdrop:bg-navy/60" aria-label="全站搜索">
+  <div class="mx-auto mt-0 sm:mt-[8vh] w-full sm:max-w-2xl bg-white sm:rounded-xl shadow-2xl flex flex-col max-h-[100dvh] sm:max-h-[80vh] h-full sm:h-auto">
+    <div class="flex items-center gap-2 p-3 border-b border-line">
+      <label for="site-search-input" class="sr-only">搜索品牌、套餐或页面</label>
+      <input id="site-search-input" type="search" class="input" placeholder="输入品牌、套餐名、流量或价格，如：300GB、年付、灵动云" autocomplete="off" />
+      <button type="button" data-search-close class="btn btn-ghost btn-sm shrink-0">关闭</button>
+    </div>
+    <div id="site-search-results" class="overflow-y-auto p-3 text-[15px]" aria-live="polite">
+      <p class="muted small p-2">可搜索 {stats.brands} 家品牌、全部套餐与站内页面。搜索在浏览器本地完成，不会上传输入内容。</p>
+    </div>
+  </div>
+</dialog>
+
+<script>
+  import { initSearch } from '../tools/search.ts';
+  import { getShortlist } from '../tools/shared.ts';
+  const toggle = document.querySelector<HTMLButtonElement>('[data-nav-toggle]');
+  const nav = document.getElementById('mobile-nav');
+  toggle?.addEventListener('click', () => {
+    const open = nav!.classList.toggle('hidden') === false;
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? '关闭导航菜单' : '打开导航菜单');
+  });
+  initSearch();
+
+  // 个人中心面板：开合、Esc 与点击外部关闭；收藏数量来自本机 localStorage
+  const userBtn = document.querySelector<HTMLButtonElement>('[data-user-toggle]');
+  const userPanel = document.getElementById('user-panel');
+  const setUserPanel = (open: boolean) => {
+    if (!userBtn || !userPanel) return;
+    userPanel.hidden = !open;
+    userBtn.setAttribute('aria-expanded', String(open));
+  };
+  userBtn?.addEventListener('click', () => setUserPanel(userPanel?.hidden === true));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && userPanel && !userPanel.hidden) { setUserPanel(false); userBtn?.focus(); }
+  });
+  document.addEventListener('click', (e) => {
+    if (userPanel && !userPanel.hidden && !userPanel.contains(e.target as Node) && !userBtn?.contains(e.target as Node)) setUserPanel(false);
+  });
+  const renderCount = () => {
+    const n = getShortlist().length;
+    document.querySelectorAll('[data-shortlist-count]').forEach((el) => { el.textContent = String(n); });
+    const badge = document.querySelector<HTMLElement>('[data-shortlist-badge]');
+    if (badge) { badge.textContent = String(n); badge.hidden = n === 0; }
+    userBtn?.setAttribute('aria-label', n > 0 ? `个人中心（已收藏 ${n} 条）` : '个人中心');
+  };
+  renderCount();
+  document.addEventListener('va:shortlist', renderCount);
+  window.addEventListener('storage', renderCount);
+</script>

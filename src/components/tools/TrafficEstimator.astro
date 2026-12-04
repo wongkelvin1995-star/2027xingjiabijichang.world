@@ -1,0 +1,37 @@
+---
+// 07 Traffic Demand Estimator · 每月流量需求估算（归属页面 /knowledge/traffic/）
+import { USAGE_RATES } from '../../lib/pricing.ts';
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '每月流量需求估算' } = Astro.props;
+---
+<div class="card" data-tool="traffic-estimator" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">按平均每天在各类用途上花的时间，粗略估算一个月需要多少流量。多台设备或多人共用一个套餐时，把各自的时长加在一起填写。</p>}
+  <fieldset class="min-w-0">
+    <legend class="label text-[14px] font-medium text-navy mb-2">平均每天使用时长（小时，可填小数，不用的留空）</legend>
+    <div class="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+      {USAGE_RATES.map((r) => (
+        <label class="field">
+          <span class="label">{r.label}</span>
+          <input class="input num" type="number" name={`h-${r.key}`} min="0" max="24" step="0.5" inputmode="decimal" placeholder="0" autocomplete="off" />
+          <span class="xs muted">{r.hint}</span>
+        </label>
+      ))}
+      <label class="field">
+        <span class="label">每月下载 / 更新（GB）</span>
+        <input class="input num" type="number" name="download" min="0" step="1" inputmode="decimal" placeholder="0" autocomplete="off" />
+        <span class="xs muted">游戏、系统更新、大文件等的每月合计。</span>
+      </label>
+    </div>
+  </fieldset>
+  <div class="mt-4">
+    <button type="button" class="btn btn-ghost" data-reset>清空重填</button>
+  </div>
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">至少填写一项用途的每天使用时长，或填写每月下载量，这里会给出每月流量的粗略估算。</p>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/traffic-estimator.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="traffic-estimator"]').forEach(init);
+</script>

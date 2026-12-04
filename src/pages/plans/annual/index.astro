@@ -1,0 +1,286 @@
+---
+// /plans/annual/ 年付成本研究：年付小包清单、各品牌入门档年付价与回本月数、预付一年的风险。
+// 自定义输入的计算在 /calculator/，本页只给已收录套餐的研究结论。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { brands, plans, regularOffers, summaries, brandFacts, getBrand, isLimited, foundedOf, DATA_DATE } from '../../../lib/data.ts';
+import { CYCLES, savingVsMonthly, breakEvenMonths, fmtCNY, fmtGB, fmtPerGB, fmtPct } from '../../../lib/pricing.ts';
+
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const names = (xs: string[]) => xs.join('、');
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+
+// ---------- 表一：年付小包 ----------
+const small = regularOffers
+  .filter((o) => o.type === 'annual-small' && o.cycle === 'annual')
+  .sort((a, b) => a.price - b.price || (a.perGB ?? Infinity) - (b.perGB ?? Infinity));
+if (small.length === 0) throw new Error('/plans/annual/: 没有年付小包数据');
+const smallBrandIds = new Set(small.map((o) => o.brandId));
+const smallPrices = small.map((o) => o.price);
+const smallPerMonth = small.map((o) => o.perMonth).filter((v): v is number => v != null);
+const smallGBs = small.map((o) => o.monthlyGB).filter((v): v is number => v != null);
+const smallPerGBs = small.map((o) => o.perGB).filter((v): v is number => v != null);
+// 年付小包与常规套餐年付报价的每 GB 成本中位数；按页面显示精度判断高低
+const cycleAnnualPerGBs = regularOffers
+  .filter((o) => o.type === 'cycle' && o.cycle === 'annual')
+  .map((o) => o.perGB)
+  .filter((v): v is number => v != null);
+const smallPerGBMed = median(smallPerGBs);
+const cycleAnnualPerGBMed = cycleAnnualPerGBs.length ? median(cycleAnnualPerGBs) : null;
+const smallPerGBHigher = cycleAnnualPerGBMed != null && fmtPerGB(smallPerGBMed) !== fmtPerGB(cycleAnnualPerGBMed) && smallPerGBMed > cycleAnnualPerGBMed;
+const small30Days = small.some((o) => /30\s*天/.test(o.note ?? ''));
+const noSmallBrands = brands.filter((b) => !smallBrandIds.has(b.id)).map((b) => b.display);
+const smallCodeNo = [...new Set(small.filter((o) => o.discount === 'no').map((o) => o.brandName))];
+const smallCodeYes = small.filter((o) => o.discountedPrice != null);
+const smallCodeUnknown = [...new Set(small.filter((o) => o.discount === 'unknown').map((o) => o.brandName))];
+
+// ---------- 表二：各品牌入门档的年付价 ----------
+const entryRows = summaries
+  .filter((s) => s.entry != null)
+  .map((s) => {
+    const e = s.entry!;
+    const annual = regularOffers.find((o) => o.planId === e.planId && o.cycle === 'annual') ?? null;
+    const saving = annual ? savingVsMonthly(e.price, annual.price, 12) : null;
+    return { brand: s.brand, e, annual, saving, even: annual ? breakEvenMonths(e.price, annual.price) : null };
+  })
+  .sort((a, b) => (a.annual?.price ?? Infinity) - (b.annual?.price ?? Infinity) || a.e.price - b.e.price);
+const withAnnual = entryRows.filter((r) => r.annual != null && r.saving != null);
+const noAnnual = entryRows.filter((r) => r.annual == null).map((r) => r.brand.display);
+const entryAnnualPrices = withAnnual.map((r) => r.annual!.price);
+const entryRatios = withAnnual.map((r) => r.saving!.ratio);
+const entryEvens = withAnnual.map((r) => r.even).filter((v): v is number => v != null);
+
+// 计算示例：入门档年付金额最低的品牌
+const ex = withAnnual[0];
+if (!ex) throw new Error('/plans/annual/: 没有入门档年付数据');
+const exAnnual = ex.annual!;
+const exEven = ex.even;
+const exShort = exEven != null && exEven > 1 ? exEven - 1 : null;
+// 回本月当月的月付累计额：年付价恰好是月付价的整数倍时与年付价持平，否则超过年付价
+const exAccumOver = exEven != null && Math.round(ex.e.price * exEven * 100) > Math.round(exAnnual.price * 100);
+const exSmall = small.find((o) => o.brandId === ex.brand.id) ?? null;
+
+// ---------- 全部常规档位的回本月数分布 ----------
+const cyclePlans = plans.filter((p) => p.type === 'cycle' && !isLimited(p));
+const allPairs = cyclePlans
+  .filter((p) => p.prices.monthly != null && p.prices.annual != null)
+  .map((p) => ({ p, even: breakEvenMonths(p.prices.monthly as number, p.prices.annual as number) }));
+const evenDist = [...new Set(allPairs.map((x) => x.even).filter((v): v is number => v != null))]
+  .sort((a, b) => a - b)
+  .map((m) => {
+    const xs = allPairs.filter((x) => x.even === m);
+    return { months: m, count: xs.length, brands: [...new Set(xs.map((x) => getBrand(x.p.brandId).display))] };
+  });
+
+// ---------- 退款条款归类（由品牌资料文字保守归纳） ----------
+const refundOf = brands.map((b) => ({ b, cat: brandFacts(b).refund }));
+const refundGroups = [
+  { key: 'supported', label: '资料写明可申请或提供退款（具体条件以平台指引、客服答复或条款为准）' },
+  { key: 'ask', label: '需联系客服（含工单），或视订单情况处理' },
+  { key: 'none', label: '写明不支持退款，或未公布正式退款政策' },
+  { key: 'unknown', label: '资料未提及退款' },
+]
+  .map((g) => ({ ...g, list: refundOf.filter((x) => x.cat === g.key).map((x) => x.b.display) }))
+  .filter((g) => g.list.length > 0);
+
+// 资料注明的成立时间（只做计数，不推断运营质量）
+const dataYear = Number(DATA_DATE.slice(0, 4));
+// 口径与 /brands/、/users/niche/ 一致（data.ts 的 foundedOf：资料“成立时间”一项优先，其次是定位描述里写明的上线年份）
+const foundedKnown = brands.filter((b) => foundedOf(b).year != null);
+const foundedRecent = foundedKnown.filter((b) => (foundedOf(b).year as number) >= dataYear - 1);
+
+// ---------- 两年付 / 三年付 ----------
+const LONG_KEYS = ['biennial', 'triennial'] as const;
+const longCycles = CYCLES.filter((c) => c.months > 12);
+const longPlans = cyclePlans.filter((p) => LONG_KEYS.some((k) => p.prices[k] != null));
+const longBrands = brands.filter((b) => longPlans.some((p) => p.brandId === b.id));
+const longNoted = brands.filter((b) => !longBrands.includes(b) && /两年付|二年付|三年付/.test(b.cycleNotes.join('')));
+const exLong = longPlans.filter((p) => p.prices.monthly != null).sort((a, b) => (a.prices.monthly as number) - (b.prices.monthly as number))[0] ?? null;
+const exLongRows = exLong
+  ? [...CYCLES.filter((c) => c.key === 'annual'), ...longCycles]
+      .filter((c) => exLong.prices[c.key] != null)
+      .map((c) => {
+        const price = exLong.prices[c.key] as number;
+        return { label: c.label, months: c.months, price, perMonth: price / c.months, ...savingVsMonthly(exLong.prices.monthly as number, price, c.months) };
+      })
+  : [];
+// 周期越长折合月费是否逐档降低
+const exLongFalling = exLongRows.length > 1 && exLongRows.every((r, i) => i === 0 || r.perMonth < exLongRows[i - 1].perMonth);
+---
+<Base path="/plans/annual/">
+  <p slot="lead">
+    年付有两种：只能按年买的小流量套餐（{small.length} 个，一次实付 {fmtCNY(minOf(smallPrices))}–{fmtCNY(maxOf(smallPrices))}），以及常规档位的年付价（入门档 {fmtCNY(minOf(entryAnnualPrices))}–{fmtCNY(maxOf(entryAnnualPrices))}）。本页列出两类价格，算出它们的折合月费和常规年付的回本月数，并说明预付一年要承担什么。
+  </p>
+
+  <Section title="年付小包：只按年销售的小流量套餐" id="annual-small" desc="这类套餐没有月付选项，下单时一次付清全年费用，流量按月发放。">
+    <OfferTable
+      rows={small}
+      cols={['brand', 'plan', 'price', 'perMonth', 'traffic', 'perGB', 'note']}
+      caption={`按年付实付金额从低到高排序，金额相同按每 GB 成本从低到高 · 共 ${small.length} 个 · 数据日期 ${DATA_DATE}`}
+    />
+    <div class="prose mt-6">
+      <p>
+        {noSmallBrands.length === 0 ? `收录的 ${brands.length} 家品牌都提供年付小包` : `${smallBrandIds.size} 家品牌提供年付小包，${names(noSmallBrands)} 的资料中没有这类套餐`}。它们的折合月费在 {fmtCNY(minOf(smallPerMonth), 2)}–{fmtCNY(maxOf(smallPerMonth), 2)} 之间，每月流量 {fmtGB(minOf(smallGBs))}–{fmtGB(maxOf(smallGBs))}，每 GB 成本 {fmtPerGB(minOf(smallPerGBs))} 到 {fmtPerGB(maxOf(smallPerGBs))}。
+      </p>
+      <p>
+        读这张表要注意三点。其一，折合月费是换算值，实际要付的是“实付金额”一栏的整笔年费。其二，{smallPerGBHigher ? `单价并不占优：年付小包每 GB 成本的中位数是 ${fmtPerGB(smallPerGBMed)}，高于常规套餐年付报价的中位数 ${fmtPerGB(cycleAnnualPerGBMed)}，年付小包便宜在总额小，不在单价低` : `年付小包每 GB 成本的中位数是 ${fmtPerGB(smallPerGBMed)}${cycleAnnualPerGBMed != null ? `，常规套餐年付报价的中位数是 ${fmtPerGB(cycleAnnualPerGBMed)}` : ''}，它的优势在一次付出的总额小`}，适合每月用量本来就少的人。其三，备注栏为空表示该套餐条目没有单独写明流量刷新方式，可参考品牌的流量规则或向客服确认{small30Days && '；写了“每 30 天刷新”的按 30 天一个周期发放，与按自然月重置的日期算法不同'}。
+      </p>
+      <h3>优惠码是否适用于年付小包</h3>
+      <p>
+        {smallCodeNo.length > 0 && `按各品牌优惠码资料写明的适用范围和排除项，年付小包不在用码范围内的有 ${smallCodeNo.length} 家：${names(smallCodeNo)}。`}
+        {smallCodeYes.length > 0 && `资料明确可用码的是 ${names(smallCodeYes.map((o) => `${o.brandName}「${o.planName}」（用码后 ${fmtCNY(o.discountedPrice, 2)}）`))}。`}
+        {smallCodeUnknown.length > 0 && `${names(smallCodeUnknown)} 的资料没有写清适用范围或折扣幅度，本站不推算折后价。`}
+        {smallCodeYes.length > 0 ? `所以比较年付小包时，除上面明确可用码的 ${smallCodeYes.length} 个外，按表中标价比即可` : '所以比较年付小包时，直接按表中标价比即可'}；条件细节在 <a href="/knowledge/discounts/">优惠与折扣</a> 页。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="常规套餐年付：各品牌入门档" id="entry-annual" desc="每个品牌取月付价最低的常规档，对比它的年付价与连续 12 次月付。">
+    <table class="dtable">
+      <caption>按入门档年付实付金额从低到高排序，无年付价的排在最后 · 数据日期 {DATA_DATE} · 排序与编辑推荐顺序无关</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌</th>
+          <th scope="col">入门套餐</th>
+          <th scope="col" class="n">月付</th>
+          <th scope="col" class="n">年付实付</th>
+          <th scope="col" class="n">折合月费</th>
+          <th scope="col" class="n">比 12 次月付少付</th>
+          <th scope="col" class="n">回本月数</th>
+        </tr>
+      </thead>
+      <tbody>
+        {entryRows.map((r) => (
+          <tr data-brand={r.brand.id}>
+            <td class="lead" data-label="品牌"><a href={r.brand.url}>{r.brand.display}</a></td>
+            <td data-label="入门套餐">{r.e.planName}<span class="xs muted">（{fmtGB(r.e.monthlyGB)}/月）</span></td>
+            <td class="n" data-label="月付">{fmtCNY(r.e.price)}</td>
+            <td class="n" data-label="年付实付">{r.annual ? <span class="price">{fmtCNY(r.annual.price)}</span> : <span class="muted xs">资料未列年付价</span>}</td>
+            <td class="n" data-label="折合月费">{r.annual ? `${fmtCNY(r.annual.perMonth, 2)}/月` : '—'}</td>
+            <td class="n" data-label="比 12 次月付少付">{r.saving ? `${fmtCNY(r.saving.saved)}（${fmtPct(r.saving.ratio)}）` : '—'}</td>
+            <td class="n" data-label="回本月数">{r.annual ? (r.even != null ? `第 ${r.even} 个月` : '一年内无法回本') : '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {withAnnual.length} 家品牌的入门档有年付价，实付 {fmtCNY(minOf(entryAnnualPrices))}–{fmtCNY(maxOf(entryAnnualPrices))}，比连续月付少付 {fmtPct(minOf(entryRatios))} 到 {fmtPct(maxOf(entryRatios))}，回本月数在第 {minOf(entryEvens)} 到第 {maxOf(entryEvens)} 个月之间。
+        {noAnnual.length > 0 && `${names(noAnnual)} 的入门档在资料中没有列出年付价，表中不做推算。`}
+        更高档位的年付价请到各品牌资料页查看，本页只取入门档做横向对照。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="回本月数怎么读" id="break-even">
+    <div class="prose">
+      <p>
+        回本月数回答的是：年付这笔钱，相当于按月买多少个月。算法是年付价除以月付价，向上取整。实际使用不到这个月数就停用，年付比月付多花钱；超过之后，每多用一个月都是净省。
+      </p>
+      <h3>计算示例</h3>
+      <p>
+        以入门档年付金额最低的 {ex.brand.display}「{ex.e.planName}」为例：月付 {fmtCNY(ex.e.price)}，年付 {fmtCNY(exAnnual.price)}，折合 {fmtCNY(exAnnual.perMonth, 2)}/月。
+        {exEven != null ? `${fmtCNY(exAnnual.price)} ÷ ${fmtCNY(ex.e.price)} 向上取整得 ${exEven}，即用到第 ${exEven} 个月，月付累计（${fmtCNY(ex.e.price * exEven)}）${exAccumOver ? '才超过年付价' : '与年付价持平'}。` : '按这组价格，年付在一年内无法回本。'}
+        {exShort != null && `如果只用了 ${exShort} 个月就不再需要，月付总共花 ${fmtCNY(ex.e.price * exShort)}，年付反而多付 ${fmtCNY(exAnnual.price - ex.e.price * exShort)}。`}
+        用满 12 个月，则年付少付 {fmtCNY(ex.saving!.saved)}。
+      </p>
+      {exSmall && (
+        <p>
+          同一品牌还有年付小包「{exSmall.planName}」，一次实付 {fmtCNY(exSmall.price)}，比入门档年付少 {fmtCNY(exAnnual.price - exSmall.price)}，但每月流量是 {fmtGB(exSmall.monthlyGB)} 对 {fmtGB(ex.e.monthlyGB)}。两者之间怎么选，取决于每月用量是否装得进小包，而不是哪个总额更小。
+        </p>
+      )}
+      <h3>全部常规档位的回本月数分布</h3>
+      <p>
+        把范围从入门档扩大到所有同时有月付价和年付价的常规套餐（共 {allPairs.length} 个），回本月数分布如下。数字越小，说明年付折扣越大，提前停用时亏得也越少。
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>回本月数分布 · 回本月数 = 年付价 ÷ 月付价，向上取整 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">回本月数</th><th scope="col" class="n">套餐数</th><th scope="col">涉及品牌</th></tr>
+      </thead>
+      <tbody>
+        {evenDist.map((d) => (
+          <tr>
+            <td class="lead" data-label="回本月数">第 {d.months} 个月</td>
+            <td class="n" data-label="套餐数">{d.count}</td>
+            <td data-label="涉及品牌" class="small">{names(d.brands)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        回本月数只处理了“钱”这一半。另一半是流量：年付并不会让每月流量变多，如果档位选大了，一年里每个月都在为用不完的额度付费。推导过程和几种典型情形见 <a href="/articles/annual-plan-break-even/">年付回本点怎么算</a>；想代入自己的使用月数，可用 <a href="/calculator/">成本计算器</a> 里的月付与年付比较工具。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="预付一年的风险" id="prepay-risk">
+    <div class="prose">
+      <p>
+        年付的折扣写在价格表上，风险却不在价格表上。付款之后的 12 个月里，可能发生的变化包括：线路或节点调整、套餐规则修改、自己的需求改变、甚至服务停止运营。{foundedKnown.length} 家在资料中注明了成立时间的品牌里，有 {foundedRecent.length} 家写的是 {dataYear - 1} 年或 {dataYear} 年，运营时间还不长，这类不确定性无法用价格弥补。
+      </p>
+      <h3>退款条款是预付的退路</h3>
+      <p>
+        预付周期越长，退款条款越重要。按各品牌资料中关于退款的文字做保守归类，结果如下；归类只反映资料写了什么，不代表实际退款是否顺利。
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>{brands.length} 家品牌的退款表述归类 · 依据品牌资料文字 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">资料表述</th><th scope="col" class="n">品牌数</th><th scope="col">品牌</th></tr>
+      </thead>
+      <tbody>
+        {refundGroups.map((g) => (
+          <tr>
+            <td class="lead" data-label="资料表述">{g.label}</td>
+            <td class="n" data-label="品牌数">{g.list.length}</td>
+            <td data-label="品牌" class="small">{names(g.list)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        即使资料写了可以退款，通常也附带“以客服答复为准”“以条款为准”之类的条件，年付订单是否按剩余时间退、是否扣除折扣差额，都需要在付款前问清并保留书面答复。各类退款表述的含义和提问清单见 <a href="/knowledge/refund/">退款与风险</a>。
+      </p>
+      <h3>降低风险的做法</h3>
+      <ul>
+        <li>先月付一到两个月，确认线路在自己的网络环境和常用时段可用，再转年付。月付多花的钱可以看作试用成本，各档月付价见 <a href="/plans/monthly/">月付套餐</a>。</li>
+        <li>年付金额控制在“即使用不满也能接受”的范围内。年付小包总额在 {fmtCNY(minOf(smallPrices))}–{fmtCNY(maxOf(smallPrices))}，损失上限比常规档年付低得多。</li>
+        <li>不因为一次性的首单优惠而拉长周期。折扣只影响这一次付款，周期却锁定了一整年。</li>
+      </ul>
+    </div>
+  </Section>
+
+  <Section title="两年付与三年付" id="longer-cycles">
+    <div class="prose">
+      <p>
+        {longBrands.length > 0
+          ? `资料中列出两年付或三年付具体价格的只有 ${longBrands.length} 家：${names(longBrands.map((b) => b.display))}。`
+          : '当前资料中没有品牌列出两年付或三年付的具体价格。'}
+        {longNoted.length > 0 && `${names(longNoted.map((b) => b.display))} 在周期说明里提到了两年付、三年付或对应折扣，但没有逐档金额，本站不做推算。`}
+      </p>
+      {exLong && exLongRows.length > 0 && (
+        <p>
+          以 {getBrand(exLong.brandId).display}「{exLong.name}」为例（月付 {fmtCNY(exLong.prices.monthly)}）：
+          {exLongRows.map((r, i) => `${i > 0 ? '；' : ''}${r.label}一次实付 ${fmtCNY(r.price)}，折合 ${fmtCNY(r.perMonth, 2)}/月，比连续月付少付 ${fmtPct(r.ratio)}`).join('')}。
+          {exLongFalling ? '折合月费一档比一档低，一次付出去的钱和被锁定的时间则成倍增加。' : '周期越长，一次付出去的钱和被锁定的时间越多。'}
+        </p>
+      )}
+      <p>
+        周期从一年拉长到两年、三年，折扣多出的那几个百分点，要拿更长时间的不确定性去换：价格可能下调、可能出现更合适的选择、服务本身也可能变化，而这些都发生在钱已经付出之后。对多数个人用户，年付已经是比较长的承诺；更长的周期只适合已经长期使用该品牌、并且清楚其退款规则的人。
+      </p>
+      <p class="small muted">
+        本页所有金额为 {DATA_DATE} 的资料标价，品牌可能调价，下单以结算页为准。各品牌其余档位的年付价见对应品牌资料页；年付与月付价格的总体区间见 <a href="/pricing/">价格对比</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

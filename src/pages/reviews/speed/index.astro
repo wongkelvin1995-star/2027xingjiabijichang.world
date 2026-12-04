@@ -1,0 +1,466 @@
+---
+// /reviews/speed/ 网络速度实测：站长单节点测速（下载、上传、延迟、抖动）与品牌方在高带宽测试线路上的地区中位数分开呈现，
+// 并说明 Mbps 与 MB/s 的换算、上传与抖动的意义、单次测速为什么会波动。
+// 延迟面板在 /reviews/latency/，按时段组织在 /reviews/peak-hours/，价格与读数的对照在 /research/price-performance/。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import BenchmarkCard from '../../../components/BenchmarkCard.astro';
+import BenchmarkFigure from '../../../components/BenchmarkFigure.astro';
+import { benchmarks, benchmarkImages, getBrand, benchmarkKind, benchmarkKindLabel, DATA_DATE, type Benchmark } from '../../../lib/data.ts';
+import { USAGE_RATES, fmtPct, round } from '../../../lib/pricing.ts';
+import { WEIGHTS } from '../../../lib/score.ts';
+
+type SingleTest = Benchmark & { speed: NonNullable<Benchmark['speed']> };
+type RegionSpeed = Benchmark['regionSpeeds'][number];
+type RegionDown = RegionSpeed & { downloadMbps: number };
+
+const names = (xs: string[]) => xs.join('、');
+const isStr = (v: string | null | undefined): v is string => v != null && v !== '';
+const isNum = (v: number | null | undefined): v is number => v != null && !Number.isNaN(v);
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const brandOf = (t: Benchmark) => getBrand(t.brandId);
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : '日期未注明');
+const byTime = (a: Benchmark, b: Benchmark) => (a.testDate ?? '').localeCompare(b.testDate ?? '') || (a.testTime ?? '').localeCompare(b.testTime ?? '');
+const hourOf = (t: Benchmark): number | null => {
+  const m = /^(\d{1,2}):/.exec(t.testTime ?? '');
+  return m ? Number(m[1]) : null;
+};
+const fmtInt = (n: number) => Math.round(n).toLocaleString('en-US');
+
+// ---------- 单位换算（定义值与说明用的参照，不是测量数据） ----------
+const BITS_PER_BYTE = 8; // 1 字节 = 8 比特，所以 1 MB/s = 8 Mbps
+const MB_PER_GB = 1000; // 与 pricing.ts 口径一致，按十进制换算
+const KB_PER_MB = 1000;
+const KBPS_PER_MBPS = 1000;
+const MBPS_PER_GBPS = 1000;
+const SEC_PER_HOUR = 3600;
+const SEC_PER_MIN = 60;
+const SAMPLE_GB = 1; // 说明用：以 1 GB 的文件为例
+const HOME_REF_MBPS = 1000; // 参照假设：常见的千兆家庭宽带
+const DAYTIME_END = 18; // 说明用：18 点以前视为白天
+const JITTER_LOW_MS = 10; // 说明用阈值：抖动不超过 10 ms 视为较低
+const NEAR_TOP = 0.9; // 说明用阈值：与最高读数相差不到一成视为“接近”
+const UPLOAD_LOW_RATIO = 0.1; // 说明用阈值：上传不到下载的一成，正文才说“上传却只有”
+const toMBs = (mbps: number) => mbps / BITS_PER_BYTE;
+const needMbps = (gbPerHour: number) => (gbPerHour * MB_PER_GB * BITS_PER_BYTE) / SEC_PER_HOUR;
+const fileSeconds = (gb: number, mbps: number) => (gb * MB_PER_GB * BITS_PER_BYTE) / mbps;
+const fmtDuration = (sec: number) => (sec < SEC_PER_MIN ? `${round(sec, 1)} 秒` : `${round(sec / SEC_PER_MIN, 1)} 分钟`);
+const rate = (key: string) => {
+  const r = USAGE_RATES.find((x) => x.key === key);
+  if (!r) throw new Error(`/reviews/speed/: USAGE_RATES 缺少 ${key}`);
+  return r;
+};
+const r720 = rate('v720');
+const r1080 = rate('v1080');
+const r4k = rate('v4k');
+const rMeet = rate('meeting');
+const rateRows = USAGE_RATES.map((r) => ({ r, mbps: needMbps(r.gbPerHour) }));
+const comboMbps = needMbps(r4k.gbPerHour) + needMbps(rMeet.gbPerHour);
+
+// ---------- 记录 ----------
+const speedtests = benchmarks.filter((t) => t.kind === 'speedtest' && !t.pending).sort(byTime);
+const singles = speedtests.filter((t): t is SingleTest => t.speed != null);
+const multis = speedtests.filter((t) => benchmarkKind(t) === 'regional-speed' && t.regionSpeeds.some((r) => r.downloadMbps != null));
+const brandSpeeds = benchmarks.filter((t) => t.kind === 'brand-speed' && !t.pending).sort(byTime);
+if (singles.length === 0 || brandSpeeds.length === 0) throw new Error('/reviews/speed/: 缺少单节点测速或品牌方测速记录');
+
+// 记录原文里的工具、服务器、协议与附加读数
+const firstMatch = (t: Benchmark, re: RegExp): RegExpExecArray | null => {
+  for (const l of t.lines) {
+    const m = re.exec(l);
+    if (m) return m;
+  }
+  return null;
+};
+const toolOf = (t: Benchmark) => (t.testTool ?? '').split(/[，,]/)[0]?.trim() || null;
+const serverOf = (t: Benchmark) => /测速服务器\s*(.+)$/.exec(t.testTool ?? '')?.[1]?.trim() ?? null;
+const protocolOf = (t: Benchmark) => /([A-Za-z0-9]+)\s*协议/.exec(t.testTool ?? '')?.[1] ?? null;
+const qualityOf = (t: Benchmark) => firstMatch(t, /^IPCheck 质量评估：(.+)$/)?.[1]?.trim() ?? null;
+const assess = (q: string | null, item: string) => (q ? new RegExp(`${item}([^｜|]+)`).exec(q)?.[1]?.trim() ?? null : null);
+const meetOf = (t: Benchmark) => assess(qualityOf(t), '视频会议');
+
+// ---------- 站长单节点测速 ----------
+const singleDays = [...new Set(singles.map((t) => t.testDate).filter(isStr))].sort();
+const singleTimes = singles.map((t) => t.testTime).filter(isStr).sort();
+const singleTools = [...new Set(singles.map(toolOf).filter(isStr))];
+const singleServers = [...new Set(singles.map(serverOf).filter(isStr))];
+const singleNodes = singles.map((t) => t.nodeName).filter(isStr);
+const singleIsp = singles.filter((t) => t.isp != null).length;
+const singleSources = [...new Set(singles.map((t) => t.sourceType))];
+const allDaytime = singles.every((t) => (hourOf(t) ?? 24) < DAYTIME_END);
+const downs = singles.map((t) => t.speed.downloadMbps);
+const ups = singles.map((t) => t.speed.uploadMbps);
+const ratios = singles.map((t) => t.speed.uploadMbps / t.speed.downloadMbps);
+const downLow = singles.reduce((a, b) => (b.speed.downloadMbps < a.speed.downloadMbps ? b : a));
+const downHigh = singles.reduce((a, b) => (b.speed.downloadMbps > a.speed.downloadMbps ? b : a));
+const withJitter = singles.filter((t) => t.speed.jitterMs != null);
+const jitterOf = (t: SingleTest) => t.speed.jitterMs ?? 0;
+const jittery = withJitter.length > 0 ? withJitter.reduce((a, b) => (jitterOf(b) > jitterOf(a) ? b : a)) : null;
+const steady = withJitter.length > 0 ? withJitter.reduce((a, b) => (jitterOf(b) < jitterOf(a) ? b : a)) : null;
+const lowJitterNotGood = singles.filter((t) => t !== steady && t.speed.jitterMs != null && t.speed.jitterMs <= JITTER_LOW_MS && meetOf(t) != null && !/良好/.test(meetOf(t) ?? ''));
+
+// 同一条记录里先后两次 YouTube 播放的连接速度（用来说明单次读数的波动）
+const YT = /^YouTube：(\S+) 播放，连接速度 ([\d,]+) Kbps.*（(\d{2}):(\d{2}):(\d{2})）$/;
+const ytOf = (t: Benchmark) =>
+  t.lines
+    .map((l) => YT.exec(l))
+    .filter((m): m is RegExpExecArray => m != null)
+    .map((m) => ({ res: m[1], kbps: Number(m[2].replace(/,/g, '')), sec: Number(m[3]) * SEC_PER_HOUR + Number(m[4]) * SEC_PER_MIN + Number(m[5]), clock: `${m[3]}:${m[4]}:${m[5]}` }));
+const ytCase = singles.map((t) => ({ t, yt: ytOf(t) })).find((x) => x.yt.length >= 2) ?? null;
+const ytHi = ytCase ? ytCase.yt.reduce((a, b) => (b.kbps > a.kbps ? b : a)) : null;
+const ytLo = ytCase ? ytCase.yt.reduce((a, b) => (b.kbps < a.kbps ? b : a)) : null;
+const ytGap = ytHi && ytLo ? Math.abs(ytHi.sec - ytLo.sec) : null;
+const ytSameRes = ytCase ? new Set(ytCase.yt.map((y) => y.res)).size === 1 : false;
+
+// ---------- 多地区测速（带运营商信息；叫法与品牌资料页、排行榜页一致） ----------
+const multiInfo = multis.map((t) => {
+  const rs = t.regionSpeeds.filter((r): r is RegionDown => r.downloadMbps != null);
+  const ds = rs.map((r) => r.downloadMbps);
+  const lo = minOf(ds);
+  const hi = maxOf(ds);
+  return {
+    t, rs, lo, hi,
+    above1080: rs.every((r) => r.downloadMbps >= needMbps(r1080.gbPerHour)),
+    below4k: rs.every((r) => r.downloadMbps < needMbps(r4k.gbPerHour)),
+    lowest: rs.reduce((a, b) => (b.downloadMbps < a.downloadMbps ? b : a)),
+    evening: (hourOf(t) ?? 0) >= DAYTIME_END,
+    vsSingles: minOf(downs) / hi,
+  };
+});
+
+// ---------- 品牌方测速 ----------
+const REGION_ORDER = ['香港', '台湾', '日本', '新加坡', '美国'];
+const seenRegions = [...new Set(brandSpeeds.flatMap((t) => t.regionSpeeds.map((r) => r.region)))];
+const mainRegions = REGION_ORDER.filter((r) => seenRegions.includes(r));
+const extraOf = (t: Benchmark) => t.regionSpeeds.filter((r) => !mainRegions.includes(r.region));
+const hasExtra = brandSpeeds.some((t) => extraOf(t).length > 0);
+const regionOf = (t: Benchmark, region: string): RegionSpeed | null => t.regionSpeeds.find((r) => r.region === region) ?? null;
+const testLines = [...new Set(brandSpeeds.map((t) => t.testLine).filter(isStr))];
+const bsTools = [...new Set(brandSpeeds.map(toolOf).filter(isStr))];
+const protoCount = new Map<string, number>();
+for (const t of brandSpeeds) {
+  const p = protocolOf(t);
+  if (p) protoCount.set(p, (protoCount.get(p) ?? 0) + 1);
+}
+const mainProto = [...protoCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+const otherProto = brandSpeeds.filter((t) => protocolOf(t) != null && protocolOf(t) !== mainProto);
+const gbpsValues = testLines.map((s) => /(\d+(?:\.\d+)?)\s*Gbps/i.exec(s)?.[1]).filter(isStr).map(Number);
+const lineMbps = gbpsValues.length > 0 ? maxOf(gbpsValues) * MBPS_PER_GBPS : null;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const bsFirst = brandSpeeds[0];
+const bsLast = brandSpeeds[brandSpeeds.length - 1];
+const bsSpanDays = bsFirst.testDate && bsLast.testDate ? Math.round((Date.parse(bsLast.testDate) - Date.parse(bsFirst.testDate)) / DAY_MS) : null;
+const bsDays = new Set(brandSpeeds.map((t) => t.testDate).filter(isStr)).size;
+const bsTimesDistinct = new Set(brandSpeeds.map((t) => t.testTime).filter(isStr)).size === brandSpeeds.length;
+// 表注用：每条记录是否各自测于不同日期，或至少不在同一日期的同一时刻
+const bsMomentsDistinct = new Set(brandSpeeds.map((t) => `${t.testDate ?? ''} ${t.testTime ?? ''}`)).size === brandSpeeds.length;
+const bsWhenNote = bsDays === brandSpeeds.length ? '每行测于不同日期' : bsMomentsDistinct ? '各行测于不同的日期或时刻' : '各行并非同时测得';
+const bsSources = [...new Set(brandSpeeds.map((t) => t.sourceType))];
+const bsNodes = brandSpeeds.map((t) => t.nodeCountTested).filter(isNum);
+
+// 香港中位数彼此接近的记录（说明测速上限与品牌比较的问题）
+const hkRows = brandSpeeds.map((t) => ({ t, v: regionOf(t, '香港')?.medianMbps ?? null })).filter((x): x is { t: Benchmark; v: number } => x.v != null);
+const hkTop = hkRows.length > 0 ? maxOf(hkRows.map((x) => x.v)) : null;
+const hkNear = hkTop != null ? hkRows.filter((x) => x.v >= hkTop * NEAR_TOP) : [];
+const hkNearMin = hkNear.length > 0 ? minOf(hkNear.map((x) => x.v)) : null;
+const hkNearDates = [...new Set(hkNear.map((x) => x.t.testDate).filter(isStr))].sort();
+// 同一记录内部：美国与香港
+const usHk = brandSpeeds
+  .map((t) => ({ t, us: regionOf(t, '美国')?.medianMbps ?? null, hk: regionOf(t, '香港')?.medianMbps ?? null }))
+  .filter((x): x is { t: Benchmark; us: number; hk: number } => x.us != null && x.hk != null);
+const usUnderHalf = usHk.filter((x) => x.us < x.hk / 2);
+const usValues = usHk.map((x) => x.us);
+// 异常节点里出现的 KB/s 读数
+const abnormalKB = brandSpeeds.flatMap((t) => [...(t.abnormal ?? '').matchAll(/(\d+(?:\.\d+)?)\s*KB\/s/g)].map((m) => Number(m[1])));
+const kbMax = abnormalKB.length > 0 ? maxOf(abnormalKB) : null;
+const abnormalN = brandSpeeds.filter((t) => t.abnormal != null).length;
+
+// ---------- 实测截图 ----------
+const imgs = benchmarkImages
+  .filter((i) => i.kind === 'speedtest' || i.kind === 'brand-speed')
+  .map((img) => ({ img, rec: img.testId ? benchmarks.find((t) => t.testId === img.testId) ?? null : null, b: getBrand(img.brandId) }));
+
+const speedMax = WEIGHTS.find((w) => w.key === 'speed')?.max ?? null;
+
+const toc = [
+  { href: '#site-tests', label: '站长单节点测速' },
+  ...(multiInfo.length > 0 ? [{ href: '#regional', label: '多地区测速' }] : []),
+  { href: '#brand-speed', label: '品牌方测速' },
+  ...(imgs.length > 0 ? [{ href: '#images', label: '测速截图' }] : []),
+  { href: '#units', label: 'Mbps 与 MB/s' },
+  { href: '#upload-jitter', label: '上传与抖动' },
+  { href: '#variance', label: '读数为什么会变' },
+];
+---
+<Base path="/reviews/speed/">
+  <p slot="lead">
+    本页整理两类测速：站长对节点做的 {speedtests.length} 条测速，以及品牌方提供的 {brandSpeeds.length} 条批量测速。前者读到的是“经过这个节点、连到某台测速服务器”的实际速度，受测试所用宽带、节点和服务器共同影响；后者跑在{testLines.length > 0 ? `“${names(testLines)}”` : '高带宽测试线路'}上，读到的是节点那一端在当时能跑到的上限。两类数字单位相同，含义不同，本页分开呈现，也不拿任何一条给品牌排名次。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={t.href} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="站长单节点测速" id="site-tests" desc={`来源类型：${names(singleSources)} · 测试工具：${names(singleTools)} · 每条记录只测一个节点`}>
+    <table class="dtable">
+      <caption>站长单节点测速 · 按测试时间先后排列，顺序不代表名次 · 共 {singles.length} 条 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌与测试时间</th><th scope="col">测试节点与服务器</th><th scope="col" class="n">下载</th><th scope="col" class="n">上传</th><th scope="col" class="n">延迟</th><th scope="col" class="n">抖动</th><th scope="col">完整记录</th></tr>
+      </thead>
+      <tbody>
+        {singles.map((t) => (
+          <tr data-brand={t.brandId}>
+            <td class="lead" data-label="品牌与测试时间">
+              <a href={brandOf(t).url}>{brandOf(t).display}</a>
+              <span class="xs muted block font-normal num">{dateOf(t)} {t.testTime}</span>
+            </td>
+            <td data-label="节点与服务器"><span>{t.nodeName ?? '节点未注明'}<span class="xs muted block">{serverOf(t) ? `测速服务器 ${serverOf(t)}` : '测速服务器未注明'}</span></span></td>
+            <td class="n" data-label="下载">{t.speed.downloadMbps} Mbps</td>
+            <td class="n" data-label="上传">{t.speed.uploadMbps} Mbps</td>
+            <td class="n" data-label="延迟">{t.speed.latencyMs} ms</td>
+            <td class="n" data-label="抖动">{t.speed.jitterMs != null ? `${t.speed.jitterMs} ms` : '—'}</td>
+            <td data-label="完整记录"><a href={`#${t.testId}`} aria-label={`${brandOf(t).display}单节点测速的完整记录`}>查看本页记录</a></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        这 {singles.length} 条记录{singleDays.length === 1 ? `都取得于 ${singleDays[0]}` : `取得于 ${names(singleDays)}`}，测试时间从 {singleTimes[0]} 到 {singleTimes[singleTimes.length - 1]}{allDaytime && '，都在白天'}，用的{singleTools.length === 1 ? '都是' : '分别是'} {names(singleTools)}。条件看起来很接近，其实{singleServers.length > 1 ? '有两处关键不同' : '有一处关键不同'}：被测节点各不相同（{names(singleNodes)}）{singleServers.length > 1 && (singleServers.length === singles.length ? `，测速服务器也不一样（${names(singleServers)}）` : `，测速服务器也不全相同（${singles.length} 条记录连到了 ${singleServers.length} 个地点：${names(singleServers)}）`)}。Cloudflare 测速连到哪一处测速点，通常由网络路由决定，一般离节点的出口不远；从你的宽带到节点、再从节点到测速点，整条路径的距离和线路都会算进读数里。{singleIsp === 0 ? '另外，这几条记录都没有注明测试所用的宽带运营商。' : `注明测试运营商的只有 ${singleIsp} 条。`}
+      </p>
+      <p>
+        所以表里的每一行，说明的是“这个节点在那一刻、连到那台服务器时”跑出的速度。下载读数从 {minOf(downs)} 到 {maxOf(downs)} Mbps 不等，这个差距不能直接算到品牌头上：节点地区、服务器、时间点和网络环境里任何一项变化，都可能带来同样量级的差别。比较合理的读法是看单条记录内部是否协调，例如下载很快而上传极慢、或者抖动明显偏大，这类不平衡往往比下载数字本身更能说明问题，下文“上传与抖动”一节会具体讲。
+      </p>
+    </div>
+    <div class="grid gap-4 lg:grid-cols-2 items-start mt-6">
+      {singles.map((t) => <BenchmarkCard t={t} showBrand />)}
+    </div>
+  </Section>
+
+  {multiInfo.length > 0 && (
+    <Section title="多地区测速记录" id="regional" desc={multis.every((t) => isStr(t.isp)) ? '同一次测试里依次测了几个地区的节点，并注明了测试所用的运营商。' : '同一次测试里依次测了几个地区的节点。'}>
+      {multiInfo.map((m) => (
+        <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start mb-8 last:mb-0">
+          <div class="min-w-0">
+            <BenchmarkCard t={m.t} showBrand />
+          </div>
+          <div class="prose min-w-0">
+            <p>
+              这条记录来自{brandOf(m.t).display}，测于 {dateOf(m.t)}{m.evening ? ' 晚上' : ''} {m.t.testTime}{m.t.isp && `，测试网络是${m.t.isp}`}。它测了{names(m.rs.map((r) => r.region))} {m.rs.length} 个地区的节点，下载读数在 {m.lo}–{m.hi} Mbps 之间{m.vsSingles >= 10 && allDaytime ? '，比上一节白天的单节点测速低了一个数量级以上' : ''}。不过两边的日期、时段、节点和测试方式都不一样，不能据此断定晚上一定更慢。
+            </p>
+            <p>
+              把读数和日常用途对照一下更直观。按全站的流量参考值换算，720p 视频平均约需 {round(needMbps(r720.gbPerHour), 1)} Mbps，1080p 约 {round(needMbps(r1080.gbPerHour), 1)} Mbps，4K 约 {round(needMbps(r4k.gbPerHour), 1)} Mbps。{m.above1080 && m.below4k
+                ? `这条记录各地区的下载读数都高于 1080p 的平均需求，又都低于 4K 的平均需求。`
+                : `这条记录下载读数最低的是${m.lowest.region}节点（${m.lowest.downloadMbps} Mbps）。`}{m.t.conclusion && `记录原文的结论是“${m.t.conclusion}”。`}平均码率只是下限：测速读数是那几分钟的值，播放视频需要持续而且留有余量的带宽，晚间时段的读数本身也会起伏，所以对高清视频下更保守的判断是合理的。
+            </p>
+          </div>
+        </div>
+      ))}
+    </Section>
+  )}
+
+  <Section title="品牌方提供的测速" id="brand-speed" desc={`来源类型：${names(bsSources)} · 本站仅转录，未独立复测 · 共 ${brandSpeeds.length} 条`}>
+    <div class="callout callout-warn mb-6" role="note">
+      <p>
+        <strong>这些数字不是你在家里能测到的速度。</strong>{brandSpeeds.length} 条记录都是在{testLines.length > 0 ? `“${names(testLines)}”` : '高带宽测试线路'}上，用{bsTools.length > 0 ? `“${names(bsTools)}”` : '测速机器人'}批量测得的。{lineMbps != null && `测试端带宽约 ${fmtInt(lineMbps)} Mbps，是 ${fmtInt(HOME_REF_MBPS)} Mbps 千兆家庭宽带的 ${round(lineMbps / HOME_REF_MBPS, 1)} 倍，`}读数反映的是节点那一端在测试当时的带宽上限；日常使用时，速度首先受你自己的宽带、路由器和设备限制。
+      </p>
+      <p class="mt-2">
+        <strong>这些记录之间也不能比较。</strong>它们分别测于：{brandSpeeds.map((t) => `${brandOf(t).display} ${dateOf(t)} ${t.testTime ?? ''}`).join('；')}。{bsSpanDays != null && `最早和最晚的一条前后相隔 ${bsSpanDays} 天，`}分布在 {bsDays} 个不同的日子{bsTimesDistinct ? '，测试时刻也各不相同' : ''}。时间不同，节点负载和线路状况就不同，即使测试线路和工具一样，也没有共同的比较基准。
+      </p>
+    </div>
+
+    <table class="dtable">
+      <caption>品牌方测速的测试条件与资料列出的异常节点 · 按测试时间先后排列 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌与测试时间</th><th scope="col">测试工具</th><th scope="col">协议</th><th scope="col" class="n">被测节点</th><th scope="col">资料列出的异常节点</th><th scope="col">完整记录</th></tr>
+      </thead>
+      <tbody>
+        {brandSpeeds.map((t) => (
+          <tr data-brand={t.brandId}>
+            <td class="lead" data-label="品牌与测试时间">
+              <a href={brandOf(t).url}>{brandOf(t).display}</a>
+              <span class="xs muted block font-normal num">{dateOf(t)} {t.testTime}</span>
+            </td>
+            <td data-label="测试工具" class="small">{toolOf(t) ?? '未注明'}</td>
+            <td data-label="协议">{protocolOf(t) ?? <span class="muted">未注明</span>}</td>
+            <td class="n" data-label="被测节点">{t.nodeCountTested != null ? `${t.nodeCountTested} 个` : '—'}</td>
+            <td data-label="异常节点" class="small max-md:text-left">{t.abnormal ?? <span class="muted">资料未列出</span>}</td>
+            <td data-label="完整记录"><a href={`${brandOf(t).url}#${t.testId}`} aria-label={`${brandOf(t).display}品牌方测速的完整记录`}>在品牌页查看</a></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+
+    <table class="dtable mt-6">
+      <caption>各地区“平均速度中位数” · 主数字为约合 Mbps，下方为原始 MB/s、该地区节点数与 TLS 延迟中位数 · {bsWhenNote}，不可横向比较品牌 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌与测试日期</th>
+          {mainRegions.map((region) => <th scope="col" class="n">{region}</th>)}
+          {hasExtra && <th scope="col">其他地区</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {brandSpeeds.map((t) => (
+          <tr data-brand={t.brandId}>
+            <td class="lead" data-label="品牌与测试日期">
+              <a href={brandOf(t).url}>{brandOf(t).display}</a>
+              <span class="xs muted block font-normal num">{dateOf(t)} {t.testTime}</span>
+            </td>
+            {mainRegions.map((region) => {
+              const r = regionOf(t, region);
+              return (
+                <td class="n" data-label={region}>
+                  {r == null || r.medianMbps == null ? (
+                    <span class="muted">未测</span>
+                  ) : (
+                    <span>
+                      <span class="num">{fmtInt(r.medianMbps)} Mbps</span>
+                      <span class="xs muted block whitespace-normal">{r.medianMBs != null && `${r.medianMBs} MB/s · `}{r.nodes != null && `${r.nodes} 个节点`}{r.tlsLatencyMs != null && ` · TLS ${r.tlsLatencyMs} ms`}</span>
+                    </span>
+                  )}
+                </td>
+              );
+            })}
+            {hasExtra && (
+              <td data-label="其他地区" class="small max-md:text-left">
+                {extraOf(t).length > 0 ? extraOf(t).map((r) => `${r.region} ${r.medianMbps != null ? `${fmtInt(r.medianMbps)} Mbps` : '—'}${r.nodes != null ? `（${r.nodes} 个节点）` : ''}`).join('；') : <span class="muted">—</span>}
+              </td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+
+    <div class="prose mt-6">
+      <h3>“平均速度中位数”是什么</h3>
+      <p>
+        测速机器人会对一个地区的每个节点分别测出一个平均速度，再取这些节点的中位数，也就是排在正中间的那个值。中位数基本不受个别特别快或特别慢的节点影响，适合概括一组节点的大致水平；但它也意味着，同一地区里比中位数慢得多的节点并不会在这一栏里体现出来，要看“异常节点”一列。TLS 延迟是建立加密连接所用的时间，和延迟面板上客户端测的延迟不是同一个口径，两者不要混在一起读。
+      </p>
+      <h3>记录内部可以对照，记录之间不能</h3>
+      <p>
+        同一条记录里的各个地区，是在同一时间、同一条线路上测的，地区之间的差别有参考价值。{usHk.length > 0 && `${usHk.length} 条同时测了香港和美国节点的记录里，有 ${usUnderHalf.length} 条的美国节点中位数不到同一记录香港节点的一半；美国节点的中位数在 ${fmtInt(minOf(usValues))}–${fmtInt(maxOf(usValues))} Mbps 之间。这与美国节点路程更远、往返时间更长，跨太平洋带宽通常也更贵的一般情况相符，`}但具体到某个品牌、某个节点，仍要以自己在常用时段的实测为准。
+      </p>
+      {hkTop != null && hkNearMin != null && hkNear.length >= 3 && (
+        <p>
+          记录之间则无法比较。以香港为例，有 {hkNear.length} 条记录的中位数都落在 {fmtInt(hkNearMin)}–{fmtInt(hkTop)} Mbps 之间，最高与最低只差约 {fmtPct((hkTop - hkNearMin) / hkTop)}，测试日期集中在 {hkNearDates.length > 1 ? `${hkNearDates[0]} 至 ${hkNearDates[hkNearDates.length - 1]}` : hkNearDates[0]}。读数如此接近，可能是这些节点的带宽本来就相近，也可能是测试端当时能跑到的上限，单看记录分不出来。无论是哪种情况，这一列都分不出品牌高低。
+        </p>
+      )}
+      <p>
+        {otherProto.length > 0 && mainProto && `测试协议也不完全一致：${names(otherProto.map((t) => brandOf(t).display))}的记录用的是 ${names([...new Set(otherProto.map((t) => protocolOf(t)).filter(isStr))])} 协议，其余记录用的是 ${mainProto}。不同协议的加密和封装开销不同，也可能影响读数。`}{bsNodes.length > 0 && `每条记录测了 ${minOf(bsNodes)}–${maxOf(bsNodes)} 个节点，`}{abnormalN > 0 && `其中 ${abnormalN} 条列出了速度为 0${kbMax != null ? ` 或不超过 ${kbMax} KB/s` : ''} 的异常节点。`}异常节点是这类测速里最实用的信息之一：它说明在测速那一刻，这些节点基本不可用。不过一次测速里的异常，可能是节点故障，也可能只是那一刻的波动，同样需要多次记录才能判断。
+      </p>
+    </div>
+  </Section>
+
+  {imgs.length > 0 && (
+    <Section title="测速截图" id="images" desc="与测速相关的原始截图，经压缩和格式转换，没有修改图中的读数。">
+      <div class="grid gap-6 md:grid-cols-2 items-start">
+        {imgs.map(({ img, rec, b }) => (
+          <div class="min-w-0">
+            <BenchmarkFigure img={img} maxWidth={640} />
+            <p class="small muted mt-2">
+              {img.testDate == null && rec == null
+                ? `这张图来自${b.display}，原图没有标注测试日期，也没有对应的结构化记录。本站没有把图中的读数录入数据，它不参与任何按日期的整理，也不和其他记录比较。`
+                : rec != null && rec.kind !== img.kind
+                  ? `这张图对应的记录在本站归为“${benchmarkKindLabel(rec)}”（${dateOf(rec)} ${rec.testTime ?? ''}，来源：${rec.sourceType}）；图中的测速部分没有单独录入数值。`
+                  : rec != null
+                    ? `对应记录：${b.display} ${dateOf(rec)} ${rec.testTime ?? ''}，来源：${rec.sourceType}。`
+                    : `这张图来自${b.display}，没有对应的结构化记录。`}{rec != null && <a href={`${b.url}#${rec.testId}`}>在{b.display}资料页查看完整记录</a>}
+            </p>
+          </div>
+        ))}
+      </div>
+    </Section>
+  )}
+
+  <Section title="Mbps、MB/s 与日常用量" id="units">
+    <div class="prose">
+      <p>
+        测速网站给出的 Mbps 是“兆比特每秒”，下载软件和浏览器里常见的 MB/s 是“兆字节每秒”。1 字节等于 {BITS_PER_BYTE} 比特，所以 1 MB/s 等于 {BITS_PER_BYTE} Mbps，品牌方测速记录里的说明也是这样写的。把 Mbps 换成 MB/s，除以 {BITS_PER_BYTE} 即可：{brandOf(downHigh).display}那条单节点测速的下载读数 {downHigh.speed.downloadMbps} Mbps，约合 {round(toMBs(downHigh.speed.downloadMbps), 1)} MB/s，下载一个 {SAMPLE_GB} GB 的文件理论上约需 {fmtDuration(fileSeconds(SAMPLE_GB, downHigh.speed.downloadMbps))}；{multiInfo.length > 0
+          ? `${brandOf(multiInfo[0].t).display}那次多地区测速里${multiInfo[0].lowest.region}节点的 ${multiInfo[0].lowest.downloadMbps} Mbps，约合 ${round(toMBs(multiInfo[0].lowest.downloadMbps), 2)} MB/s，同一个文件要 ${fmtDuration(fileSeconds(SAMPLE_GB, multiInfo[0].lowest.downloadMbps))}左右。`
+          : `${brandOf(downLow).display}那条的 ${downLow.speed.downloadMbps} Mbps，约合 ${round(toMBs(downLow.speed.downloadMbps), 1)} MB/s，同一个文件约需 ${fmtDuration(fileSeconds(SAMPLE_GB, downLow.speed.downloadMbps))}。`}这两个数来自{multiInfo.length > 0 ? '不同日期、' : ''}不同节点，放在一起只是为了演示换算，不是比较。
+      </p>
+      {kbMax != null && (
+        <p>
+          资料里还会出现 KB/s，也就是千字节每秒，比 MB/s 小一千倍。品牌方测速列出的异常节点中，能读出 KB/s 数值的最高也只有 {kbMax} KB/s，约合 {round((kbMax * BITS_PER_BYTE) / KB_PER_MB, 2)} Mbps，连 720p 视频平均约 {round(needMbps(r720.gbPerHour), 1)} Mbps 的需求都满足不了，实际上就是不可用。
+        </p>
+      )}
+    </div>
+    <table class="dtable mt-6">
+      <caption>常见用途的平均带宽需求 · 每小时流量取自全站统一参考值，按 1 GB = {MB_PER_GB} MB、1 字节 = {BITS_PER_BYTE} 比特换算 · 为平均码率，不含播放器缓冲所需的余量</caption>
+      <thead>
+        <tr><th scope="col">用途</th><th scope="col" class="n">每小时流量</th><th scope="col" class="n">折合平均带宽</th></tr>
+      </thead>
+      <tbody>
+        {rateRows.map(({ r, mbps }) => (
+          <tr>
+            <td class="lead" data-label="用途">{r.label}</td>
+            <td class="n" data-label="每小时流量">约 {r.gbPerHour} GB</td>
+            <td class="n" data-label="折合平均带宽">约 {round(mbps, mbps < 1 ? 2 : 1)} Mbps</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        这张表可以反过来用：知道自己平时做什么，就能估出大致需要多少带宽。即使同时开着一路 4K 视频和一场视频会议，平均也只需要约 {round(comboMbps, 1)} Mbps。也就是说，测速读数从几百 Mbps 涨到几千 Mbps，日常体验未必会有变化；真正影响体验的，往往是晚上能不能维持住、上传够不够、抖动大不大。想按自己的使用时长估算每月流量，可以用 <a href="/knowledge/traffic/">流量需求估算</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="上传与抖动为什么也要看" id="upload-jitter">
+    <table class="dtable">
+      <caption>站长单节点测速的上传、抖动与测速网站给出的质量评估 · 评估文字照录记录原文 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌与测试节点</th><th scope="col" class="n">上传 / 下载</th><th scope="col" class="n">上传占下载</th><th scope="col" class="n">抖动</th><th scope="col">IPCheck 质量评估</th></tr>
+      </thead>
+      <tbody>
+        {singles.map((t) => (
+          <tr data-brand={t.brandId}>
+            <td class="lead" data-label="品牌与测试节点">{brandOf(t).display}<span class="xs muted block font-normal">{t.nodeName ?? '节点未注明'} · {dateOf(t)} {t.testTime}</span></td>
+            <td class="n" data-label="上传 / 下载">{t.speed.uploadMbps} / {t.speed.downloadMbps} Mbps</td>
+            <td class="n" data-label="上传占下载">{fmtPct(t.speed.uploadMbps / t.speed.downloadMbps)}</td>
+            <td class="n" data-label="抖动">{t.speed.jitterMs != null ? `${t.speed.jitterMs} ms` : '—'}</td>
+            <td data-label="质量评估" class="small max-md:text-left">{qualityOf(t) ?? <span class="muted">记录未包含</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        下载决定网页、视频和文件从外面传进来有多快；上传决定你这一端发出去的东西，比如视频通话里自己的画面和声音、上传到网盘的照片、直播推流。抖动是延迟的起伏幅度，数值越大，每个数据包到达的时间越不均匀，语音、视频通话和游戏对它最敏感，网页和看视频则有缓冲可以消化。
+      </p>
+      <p>
+        {singles.length} 条单节点测速里，上传只占下载的 {fmtPct(minOf(ratios))} 到 {fmtPct(maxOf(ratios))}，上传读数从 {minOf(ups)} 到 {maxOf(ups)} Mbps。{jittery && `${brandOf(jittery).display}那条记录下载有 ${jittery.speed.downloadMbps} Mbps，上传${jittery.speed.uploadMbps / jittery.speed.downloadMbps < UPLOAD_LOW_RATIO ? '却只有' : '是'} ${jittery.speed.uploadMbps} Mbps，抖动 ${jittery.speed.jitterMs} ms${meetOf(jittery) ? `，测速网站对视频会议的评估是“${meetOf(jittery)}”` : ''}${steady && steady !== jittery ? '；' : '。'}`}{steady && steady !== jittery && `${brandOf(steady).display}那条的抖动只有 ${steady.speed.jitterMs} ms${meetOf(steady) ? `，视频会议一项的评估是“${meetOf(steady)}”` : ''}。`}{lowJitterNotGood.length > 0 && `抖动低也不等于通话一定顺畅：${names(lowJitterNotGood.map((t) => `${brandOf(t).display}（抖动 ${t.speed.jitterMs} ms、延迟 ${t.speed.latencyMs} ms，评估“${meetOf(t)}”）`))}，延迟偏高也可能拉低这一项评估。`}只看下载速度，就会漏掉这些差别。经常开视频会议、需要上传大文件或做直播的人，比较测速结果时应当把上传和抖动放在和下载同样重要的位置。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="单次测速的读数为什么会变" id="variance">
+    <div class="prose">
+      {ytCase && ytHi && ytLo && ytGap != null && (
+        <p>
+          同一条记录里就有现成的例子。{brandOf(ytCase.t).display}在 {dateOf(ytCase.t)} 的单节点测速中，YouTube 先后{ytCase.yt.length === 2 ? '两' : ` ${ytCase.yt.length} `}次{ytSameRes ? ` ${ytHi.res} ` : ''}播放，时间分别是 {ytCase.yt.map((y) => y.clock).join(' 和 ')}，记录的连接速度依次是 {ytCase.yt.map((y) => `${fmtInt(y.kbps)} Kbps（约 ${round(y.kbps / KBPS_PER_MBPS, 1)} Mbps）`).join(' 和 ')}，高的{ytCase.yt.length === 2 ? '一次' : '那次'}约是低的{ytCase.yt.length === 2 ? '一次' : '那次'}的 {round(ytHi.kbps / ytLo.kbps, 1)} 倍。这{ytCase.yt.length === 2 ? '两' : '几'}次播放记在同一条测速记录里，{ytCase.yt.length === 2 ? '只隔了' : '最高与最低两次相隔'} {ytGap} 秒。
+        </p>
+      )}
+      <p>一次测速的结果，至少受下面几类因素影响，而它们大多不会出现在读数旁边：</p>
+      <ul>
+        <li><strong>时段。</strong>同一个节点，晚间用的人多，国际出口也更繁忙，读数可能明显低于白天。按时段整理的延迟记录见 <a href="/reviews/peak-hours/">分时段实测</a>。</li>
+        <li><strong>节点当时的负载。</strong>共享节点上同时在用的人数随时在变，测速恰好碰上高峰或低谷，结果就会偏低或偏高。</li>
+        <li><strong>测速服务器的位置。</strong>测速点离节点出口越远，每一次往返耗时越长，单个连接能跑到的速度通常也越低。{singleServers.length > 1 ? `上面 ${singles.length} 条单节点测速就连到了 ${singleServers.length} 个不同地点的测速服务器。` : ''}</li>
+        <li><strong>本地网络。</strong>宽带套餐、运营商的国际出口、家里的路由器和 Wi-Fi 信号，任何一环都可能成为瓶颈；读数受限于瓶颈那一环，不一定反映节点本身的能力。</li>
+        <li><strong>测试方法。</strong>同时开很多条连接测速，读数更接近线路能提供的总带宽；只用一条连接时，读数受往返时间和丢包的影响大得多，更像在浏览器里下载单个文件。品牌方测速用的是多线程机器人，和普通测速网站的读数本来就不在一个口径上。</li>
+      </ul>
+      <p>
+        所以一条测速记录最多说明“那一刻能跑到这么多”，不能说明“平常就是这么多”。要了解平常的水平，需要在同一时段连续测上几天，看中位数和波动范围；为什么一次测速代表不了长期表现，在 <a href="/articles/single-speed-test-limitations/">单次测速的局限</a> 一文里有更完整的说明。
+      </p>
+      <h3>怎样的测速记录才能拿来比较</h3>
+      <p>
+        不同品牌的测速要能放在一起比，至少要做到：同一条宽带、同一个地区，同一个测速工具和测速服务器，同一个时段，测同一地区的节点，并且重复多次。目前本站的记录都达不到这个条件，因此评分里的“实际测速表现”{speedMax != null && `（${speedMax} 分）`}暂不出分，原因和计划见 <a href="/methodology/">评估标准</a>。价格和测速读数之间能看出什么、看不出什么，另见 <a href="/research/price-performance/">价格与网络表现分析</a>；延迟面板的读法见 <a href="/reviews/latency/">节点延迟实测</a>，全部类型的记录索引在 <a href="/reviews/">实测档案</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

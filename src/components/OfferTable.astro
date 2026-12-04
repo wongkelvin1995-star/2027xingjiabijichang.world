@@ -1,0 +1,59 @@
+---
+// 套餐报价表：桌面端为表格，移动端自动变为纵向卡片。所有数值来自 data.ts 的 OfferRow，不接受手写数字。
+// 用法：<OfferTable rows={regularOffers.filter(...)} caption="..." cols={['brand','plan','cycle','price','perMonth','traffic','perGB']} />
+import type { OfferRow } from '../lib/data.ts';
+import { fmtCNY, fmtGB, fmtPerGB } from '../lib/pricing.ts';
+
+type Col = 'rank' | 'brand' | 'plan' | 'type' | 'cycle' | 'price' | 'perMonth' | 'traffic' | 'total' | 'perGB' | 'discounted' | 'note';
+interface Props {
+  rows: OfferRow[];
+  cols?: Col[];
+  caption?: string;
+  /** 为空时显示的说明 */
+  empty?: string;
+  limit?: number;
+  id?: string;
+}
+const { rows, cols = ['brand', 'plan', 'cycle', 'price', 'perMonth', 'traffic', 'perGB'], caption, empty = '当前数据中没有符合条件的套餐。', limit, id } = Astro.props;
+const list = limit ? rows.slice(0, limit) : rows;
+const TYPE: Record<string, string> = { cycle: '周期套餐', 'annual-small': '年付小包', 'non-expiring': '不限时流量包', dedicated: '独享定制' };
+// 套餐名后的类型标签：整张表只有一种类型时不重复标注；套餐名本身已含类型说法的也不再标注
+const TYPE_WORDS: Record<string, RegExp> = { 'annual-small': /年付小包/, 'non-expiring': /不限时|永久|永不过期/, dedicated: /独享|定制/ };
+const singleType = new Set(list.map((o) => o.type)).size === 1;
+const showTypeTag = (o: OfferRow) => o.type !== 'cycle' && !cols.includes('type') && !singleType && !(TYPE_WORDS[o.type]?.test(o.planName) ?? false);
+// 一次性流量包没有周期，整张表都是流量包时，总流量一栏不称“周期总流量”
+const totalLabel = list.length > 0 && list.every((o) => o.cycle === 'once') ? '总流量' : '周期总流量';
+const HEAD: Record<Col, string> = { rank: '排名', brand: '品牌', plan: '套餐', type: '类型', cycle: '购买周期', price: '实付金额', perMonth: '折合月费', traffic: '流量', total: totalLabel, perGB: '每GB成本', discounted: '用码后实付', note: '备注' };
+const NUM = new Set<Col>(['price', 'perMonth', 'perGB', 'total', 'discounted', 'rank']);
+---
+{list.length === 0 ? (
+  <p class="result-empty">{empty}</p>
+) : (
+  <table class="dtable" id={id}>
+    {caption && <caption>{caption}</caption>}
+    <thead>
+      <tr>{cols.map((c) => <th scope="col" class:list={[NUM.has(c) && 'n']}>{HEAD[c]}</th>)}</tr>
+    </thead>
+    <tbody>
+      {list.map((o, i) => (
+        <tr data-brand={o.brandId} data-type={o.type} data-cycle={o.cycle}>
+          {cols.map((c, ci) => {
+            const lead = ci === (cols[0] === 'rank' ? 1 : 0);
+            if (c === 'rank') return <td class="n" data-label="排名">{i + 1}</td>;
+            if (c === 'brand') return <td class:list={[lead && 'lead']} data-label="品牌"><a href={o.brandUrl}>{o.brandName}</a></td>;
+            if (c === 'plan') return <td class:list={[lead && 'lead']} data-label="套餐">{o.planName}{showTypeTag(o) && <span class="tag xs ml-1.5 align-middle">{TYPE[o.type]}</span>}{o.limited && <span class="tag tag-warn xs ml-1.5 align-middle">活动档</span>}</td>;
+            if (c === 'type') return <td data-label="类型">{TYPE[o.type]}</td>;
+            if (c === 'cycle') return <td data-label="购买周期">{o.cycleLabel}</td>;
+            if (c === 'price') return <td class="n" data-label="实付金额"><span class="price">{fmtCNY(o.price)}</span></td>;
+            if (c === 'perMonth') return <td class="n" data-label="折合月费">{o.perMonth != null ? `${fmtCNY(o.perMonth, 2)}/月` : <span class="muted">无周期</span>}</td>;
+            if (c === 'traffic') return <td class="nw" data-label="流量">{o.monthlyGB != null ? `${fmtGB(o.monthlyGB)}/月` : o.totalGB != null ? `${fmtGB(o.totalGB)}（不过期）` : '资料未注明'}</td>;
+            if (c === 'total') return <td class="n" data-label={totalLabel}>{fmtGB(o.totalGB)}</td>;
+            if (c === 'perGB') return <td class="n" data-label="每GB成本">{fmtPerGB(o.perGB)}</td>;
+            if (c === 'discounted') return <td class="n" data-label="用码后实付">{o.discountedPrice != null ? <span class="price">{fmtCNY(o.discountedPrice, 2)}</span> : <span class="muted xs">{o.discount === 'no' ? '不适用' : '未注明'}</span>}</td>;
+            return <td data-label="备注" class="small">{o.note ?? ''}</td>;
+          })}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+)}

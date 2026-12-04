@@ -1,0 +1,155 @@
+---
+// /brands/ 机场品牌资料库：全部品牌的统一档案入口。
+// - 卡片与总表都按站方指定的编辑推荐顺序（brand.order）排列，明确标注不是数据排名；
+// - BrandCompare 工具归属本页（Section id="brand-compare"，页面最前放一次 <ClientData />）；
+// - 所有数字由 data.ts / pricing.ts 计算，资料没有的写“资料未注明”。
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import BrandCard from '../../components/BrandCard.astro';
+import ClientData from '../../components/ClientData.astro';
+import BrandCompare from '../../components/tools/BrandCompare.astro';
+import { brands, summaries, plans, plansOf, discounts, benchmarks, benchmarksOf, benchmarkKind, BENCHMARK_KIND_ORDER, BENCHMARK_KIND_LABEL, brandFacts, foundedOf, stats, DATA_DATE, type Brand, type Plan } from '../../lib/data.ts';
+import { CYCLE_MONTHS, fmtCNY, fmtGB } from '../../lib/pricing.ts';
+
+const names = (v: string[]) => v.join('、');
+const typeCount = (t: Plan['type']) => plans.filter((p) => p.type === t).length;
+/** 线路类型只取首个分句（以“；”分隔）作为简述；资料只有分地区说明时提示去档案查看 */
+const lineShort = (b: Brand) => {
+  if (b.network.lineType) return b.network.lineType.split('；')[0].trim();
+  return b.network.lineTypeDetail.length > 0 ? '分地区说明，见档案' : '资料未注明';
+};
+const recordsOf = (id: string) => benchmarksOf(id).filter((t) => !t.pending);
+/** 成立时间：全站统一口径见 data.ts 的 foundedOf */
+const foundedText = (b: Brand): string | null => {
+  const f = foundedOf(b);
+  return f.stated ? f.text : null;
+};
+const thirdText = (b: Brand) => b.devices['第三方客户端'] ?? '';
+const thirdYes = (b: Brand) => /支持|可导入/.test(thirdText(b)) && !/不支持|不推荐/.test(thirdText(b));
+const thirdNo = brands.filter((b) => /不支持|不推荐/.test(thirdText(b))).length;
+
+const routerText = (b: Brand) => `${b.devices['支持系统'] ?? ''}${b.devices['设备数'] ?? ''}`;
+
+// 按资料字段快速定位（每组都按编辑推荐顺序列出品牌；人人都符合的分组没有定位作用，不显示）
+const facetsAll: { id: string; title: string; note: string; list: Brand[] }[] = [
+  { id: 'facet-pack', title: '有不限时流量包', note: '一次付费买下一笔流量，不按月清零。', list: brands.filter((b) => brandFacts(b).hasNonExpiring) },
+  { id: 'facet-small', title: '有年付小包', note: '一次付清全年、流量较少的低价档，没有月付版本。', list: brands.filter((b) => brandFacts(b).hasAnnualSmall) },
+  { id: 'facet-router', title: '资料提到可在路由器上使用', note: '以“支持系统”“设备数”两栏的文字为准；具体型号与固件要求请先向品牌确认。', list: brands.filter((b) => /路由/.test(routerText(b))) },
+  { id: 'facet-long', title: '标有两年付或三年付价格', note: '资料只写了长周期折扣、没写具体价格的不计入。', list: brands.filter((b) => plansOf(b.id, 'cycle').some((p) => p.prices.biennial != null || p.prices.triennial != null)) },
+  { id: 'facet-third', title: '写明可导入第三方客户端', note: `以资料中“第三方客户端”一栏为准；另有 ${thirdNo} 家写明不支持或不推荐。`, list: brands.filter(thirdYes) },
+  { id: 'facet-dedicated', title: '有独享定制报价', note: '独享线路的报价，不参与本站的数据榜。', list: brands.filter((b) => plansOf(b.id, 'dedicated').length > 0) },
+  { id: 'facet-bench', title: '有本站收录的实测记录', note: '含品牌方提供的测速；记录各自标有来源、日期与时段。', list: brands.filter((b) => recordsOf(b.id).length > 0) },
+];
+const facets = facetsAll.filter((f) => f.list.length < brands.length);
+const facetsEveryone = facetsAll.filter((f) => f.list.length === brands.length);
+
+// 正文用到的统计
+const refundNone = summaries.filter((s) => brandFacts(s.brand).refund === 'none').length;
+const refundUnknown = summaries.filter((s) => brandFacts(s.brand).refund === 'unknown').length;
+const discountNoRate = new Set(discounts.filter((d) => d.rate == null).map((d) => d.brandId)).size;
+const foundedMissing = brands.filter((b) => foundedText(b) == null).length;
+const lineMissing = brands.filter((b) => !b.network.lineType).length;
+const mediaListed = brands.filter((b) => b.media.streaming.length + b.media.ai.length > 0).length;
+const brandRecs = benchmarks.filter((t) => !t.pending && t.sourceType === '品牌方提供');
+// 品牌方提供的记录按类型计数（类型称呼用 data.ts 的全站统一口径），例如“品牌方测速 9 条、连通性检测 1 条”
+const brandRecKinds = names(BENCHMARK_KIND_ORDER.map((k) => ({ k, n: brandRecs.filter((t) => benchmarkKind(t) === k).length })).filter((x) => x.n > 0).map((x) => `${BENCHMARK_KIND_LABEL[x.k]} ${x.n} 条`));
+const ownRecords = benchmarks.filter((t) => !t.pending && t.sourceType !== '品牌方提供').length;
+const noBench = summaries.filter((s) => !s.hasBenchmark);
+const entries = summaries.flatMap((s) => (s.entry ? [s.entry.price] : []));
+// 卡片字段口径说明：最低每 GB 成本有多少家来自年付或更长周期
+const YEAR = CYCLE_MONTHS.annual;
+const minGBAny = summaries.filter((s) => s.minPerGB != null).length;
+const minGBLong = summaries.filter((s) => (s.minPerGB?.months ?? 0) >= YEAR).length;
+---
+<Base path="/brands/">
+  <p slot="lead">
+    这里是 {stats.brands} 家机场品牌的统一档案入口。每家都列出入门月付、节点规模、线路类型和资料更新日期，进入档案就是该品牌的完整价格表与消费分析。卡片与总表按站方指定的编辑推荐顺序排列，不是数据排名；想把几家放在一起看，可以用页面下方的品牌比较工具。
+  </p>
+
+  <ClientData />
+
+  <Section title="品牌档案一览" id="brand-list" desc="编辑推荐顺序（站方指定），不是数据排名；卡片上的线路、倍率、设备与适用人群由品牌资料整理，属于品牌自述，本站未核实；资料原文见各品牌页的服务定位。按单一指标排序的榜单见分类排行榜。">
+    <a slot="action" href="/ranking/" class="small">分类排行榜 →</a>
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {summaries.map((s) => <BrandCard s={s} />)}
+    </div>
+    <p class="small muted mt-3">卡片上三个价格字段的口径：入门月付是常规周期套餐里最便宜的月付档；最低每GB成本在常规周期套餐的所有付款周期中取最低{minGBLong > 0 ? `，${minGBLong === minGBAny ? `${minGBAny} 家全部` : `${minGBAny} 家里有 ${minGBLong} 家`}落在年付或更长周期，需要一次付清整期费用` : ''}；一年最低实付比较年付小包、常规年付与连续 {YEAR} 个月入门月付，取其中花费最少的一种。</p>
+  </Section>
+
+  <Section title="资料字段总表" id="brand-table" desc="把各家资料里的基础字段放进同一张表，方便横向扫一眼；字段均来自品牌资料，本站未独立核验。">
+    <table class="dtable">
+      <caption>按编辑推荐顺序（站方指定）排列，不是数据排名 · 节点、地区、协议、线路均为品牌资料所写 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌</th>
+          <th scope="col">成立时间</th>
+          <th scope="col" class="n">节点数</th>
+          <th scope="col" class="n">地区数</th>
+          <th scope="col">协议</th>
+          <th scope="col">线路类型（简述）</th>
+          <th scope="col" class="n">入门月付</th>
+          <th scope="col">实测记录</th>
+        </tr>
+      </thead>
+      <tbody>
+        {summaries.map((s) => {
+          const b = s.brand;
+          const recs = recordsOf(b.id);
+          return (
+            <tr>
+              <td class="lead" data-label="品牌"><a href={b.url}>{b.display}</a></td>
+              <td data-label="成立时间">{foundedText(b) ?? '资料未注明'}</td>
+              <td class="n" data-label="节点数">{b.network.nodeCount != null ? `${b.network.nodeCount}${b.network.nodeCountPlus ? '+' : ''} 个` : '资料未注明'}</td>
+              <td class="n" data-label="地区数">{b.network.regionCount != null ? `${b.network.regionCount} 个` : '资料未注明'}</td>
+              <td data-label="协议">{b.network.protocol ?? '资料未注明'}</td>
+              <td data-label="线路类型（简述）">{lineShort(b)}</td>
+              <td class="n" data-label="入门月付">{s.entry ? <span><span class="price">{fmtCNY(s.entry.price)}</span><span class="xs muted">{` / ${fmtGB(s.entry.monthlyGB)}`}</span></span> : '资料未注明'}</td>
+              <td data-label="实测记录">{recs.length > 0 ? `${recs.length} 条（${names([...new Set(recs.map((t) => t.sourceType))])}）` : <span class="muted">暂无</span>}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </Section>
+
+  <Section title="多品牌并排比较" id="brand-compare" desc="把候选品牌放进同一张对照表，价格指标与资料条款逐行对齐；适合在缩小范围之后、细读单个档案之前使用。">
+    <BrandCompare title="挑选品牌并排对照" />
+  </Section>
+
+  <Section title="按资料字段快速定位" id="by-feature" desc="按套餐形式、客户端与实测情况分组；每组内仍按编辑推荐顺序列出。">
+    <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {facets.map((f) => (
+        <div class="card min-w-0" id={f.id}>
+          <h3 class="!text-[18px]">{`${f.title}（${f.list.length} 家）`}</h3>
+          <p class="small muted mt-1 mb-3">{f.note}</p>
+          {f.list.length > 0 ? (
+            <ul class="flex flex-wrap gap-x-4 gap-y-1">
+              {f.list.map((b) => <li><a href={b.url} class="inline-flex min-h-[44px] items-center">{b.display}</a></li>)}
+            </ul>
+          ) : (
+            <p class="small muted">当前资料中没有符合条件的品牌。</p>
+          )}
+        </div>
+      ))}
+    </div>
+    {facetsEveryone.length > 0 && (
+      <p class="small muted mt-3">{`“${facetsEveryone.map((f) => f.title).join('”“')}”${facetsEveryone.length > 1 ? '这几项条件' : '这一条件'} ${brands.length} 家全部符合，没有定位作用，所以不单列。`}</p>
+    )}
+  </Section>
+
+  <Section title="怎样读一份品牌档案" id="how-to-read">
+    <div class="prose">
+      <p>每份档案用同一套结构，建议从价格读起。档案开头是价格速览：入门月付、周期套餐最低每 GB 成本和维持一年的最低实付，旁边是分项评估得分。品牌介绍之后是完整的价格矩阵：资料里每个周期套餐、每个付款周期的实付金额都在表里，金额下方附每 GB 成本；随后是最低购买价格、月付与年付、不限时流量包、每 GB 成本和一年的几种买法，分别回答“最少要花多少”和“长期怎么买更省”。全站 {stats.brands} 家共 {stats.plans} 个套餐（周期套餐 {typeCount('cycle')} 个、年付小包 {typeCount('annual-small')} 个、不限时流量包 {typeCount('non-expiring')} 个、独享定制 {typeCount('dedicated')} 个），按付款周期展开为 {stats.offers} 条报价；各家的入门月付在 {fmtCNY(Math.min(...entries))} 至 {fmtCNY(Math.max(...entries))} 之间。</p>
+      <p>价格之后是条件：流量怎样重置、有没有倍率、设备数、退款与试用，以及优惠码适用哪些套餐。这些条款决定了表里的价格能不能按你设想的方式用。比如 {discountNoRate} 家的优惠码没有注明折扣幅度，档案里只列代码、不算折后价；{refundNone} 家的资料写明不支持退款或未见正式退款政策，另有 {refundUnknown} 家的资料没有提到退款。再往后是网络部分：线路、客户端、节点地区分布与实测记录，每条已有读数的实测记录都标出来源类型、测试日期和时段；档案后半部分还有适合人群、按预算的选择建议和购买注意事项，最后是资料来源与更新日期。</p>
+      <p>读档案时可以带着自己的用量去看：先用<a href="/knowledge/traffic/#traffic-estimator">流量估算</a>算出每月大概用多少，再在价格矩阵里找流量最接近的档位，看它的每 GB 成本和需要一次付出的金额，最后核对退款与优惠码条款。只想按某一个指标挑品牌，用<a href="/ranking/">分类排行榜</a>更快；想同时看几家的条款，用上面的比较工具。</p>
+    </div>
+  </Section>
+
+  <Section title="本站没有核验的内容" id="not-verified">
+    <div class="prose">
+      <p>档案中的大部分文字来自品牌提供的资料，本站做的是整理、计算和标注来源，不替品牌背书。以下几类信息本站没有独立核验：线路类型（如 IPLC、IEPL）、节点数量与地区分布都是品牌自己的说明，其中 {lineMissing} 家没有给出整体的线路类型；{mediaListed === brands.length ? '各家都' : `${mediaListed} 家`}列出了可用的流媒体或 AI 服务，这些清单同样来自品牌，能否使用要以自己的测试为准；成立时间由品牌自述，{foundedMissing} 家没有写明。</p>
+      <p>实测记录按来源分开标注：{brandRecs.length} 条由品牌方提供（{brandRecKinds}），本站没有复测；{ownRecords} 条由站长提供或站长实测，也只代表当次、当时段的读数，不能当作长期表现。{noBench.length > 0 ? `目前没有任何实测记录的有 ${noBench.length} 家：${names(noBench.map((s) => s.brand.display))}。` : ''}价格与优惠码取自 {DATA_DATE} 的资料，下单时请以品牌结算页显示的金额为准。</p>
+      <p>品牌档案里的外链是推广链接，本站与所收录品牌之间存在推广返佣关系；编辑推荐顺序如何产生、商业关系不参与哪些数据排序，见<a href="/disclosure/">利益披露</a>。资料来源与更新记录见<a href="/data-sources/">数据来源</a>，发现价格或条款与品牌现行版本不符，可以按<a href="/contact/">联系与纠错</a>页列出的项目整理更正信息（纠错渠道开通后公布在该页）。</p>
+    </div>
+  </Section>
+</Base>

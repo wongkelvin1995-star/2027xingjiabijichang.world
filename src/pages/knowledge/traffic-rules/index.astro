@@ -1,0 +1,241 @@
+---
+// /knowledge/traffic-rules/ 流量规则：重置方式、是否结转、用完后的处理、倍率与限速说法，并逐家对照资料原文。
+// 只解释“规则如何运作”；“需要多少流量”在 /knowledge/traffic/。重置方式的归类只依据资料原文中的关键词，
+// 年付小包与不限时流量包的条目不参与周期套餐的归类。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import { brands, plans, plansOf, regularOffers, summaries, DATA_DATE, type Brand, type OfferRow } from '../../../lib/data.ts';
+import { USAGE_RATES, fmtCNY, fmtGB, round } from '../../../lib/pricing.ts';
+
+const zh = (a: string, b: string) => a.localeCompare(b, 'zh-Hans-CN');
+const names = (xs: Brand[]) => xs.map((b) => b.display).join('、');
+const brandName = (id: string) => brands.find((b) => b.id === id)?.display ?? id;
+const anyRule = (b: Brand, re: RegExp) => b.trafficRules.some((r) => re.test(r));
+
+// ---------- 重置方式归类（只看周期套餐的规则） ----------
+type ResetKey = 'natural' | 'purchase' | 'every30' | 'monthly' | 'unstated';
+const RESET: { key: ResetKey; label: string }[] = [
+  { key: 'natural', label: '每自然月' },
+  { key: 'purchase', label: '按购买日每月' },
+  { key: 'every30', label: '每 30 天' },
+  { key: 'monthly', label: '每月（未写起算日）' },
+  { key: 'unstated', label: '资料未注明' },
+];
+const shortName = (n: string) => n.replace(/[（(].*$/, '').trim();
+const isPackRule = (b: Brand, r: string) => {
+  const smallNames = plansOf(b.id, 'annual-small').map((p) => shortName(p.name)).filter((n) => n.length >= 2);
+  return smallNames.some((n) => r.includes(n)) || /不限时|永不过期/.test(r);
+};
+const cycleRules = (b: Brand) => b.trafficRules.filter((r) => !isPackRule(b, r));
+const resetOf = (b: Brand): ResetKey => {
+  const t = cycleRules(b).join('；');
+  if (/自然月/.test(t)) return 'natural';
+  if (/每\s*30\s*天/.test(t)) return 'every30';
+  if (/购买日|购买当日|订单日/.test(t)) return 'purchase';
+  if (/每月|按月/.test(t)) return 'monthly';
+  return 'unstated';
+};
+const resetGroups = RESET.map((c) => ({ ...c, list: brands.filter((b) => resetOf(b) === c.key).sort((x, y) => zh(x.display, y.display)) }));
+const groupOf = (k: ResetKey) => resetGroups.find((g) => g.key === k)?.list ?? [];
+const DAYS_PER_YEAR = 365;
+const RESET_DAYS = 30;
+const cyclesPerYear = round(DAYS_PER_YEAR / RESET_DAYS, 1);
+
+// 年付小包按 30 天发放流量的原文示例
+const every30Any = brands.filter((b) => anyRule(b, /每\s*30\s*天/));
+const every30PackOnly = every30Any.filter((b) => !cycleRules(b).some((r) => /每\s*30\s*天/.test(r)));
+const packRuleEx = every30PackOnly.flatMap((b) => b.trafficRules.filter((r) => isPackRule(b, r) && /每\s*30\s*天/.test(r)).map((r) => ({ b, r })))[0] ?? null;
+
+// ---------- 结转 ----------
+const noRollover = brands.filter((b) => anyRule(b, /不结转/));
+const rolloverYes = brands.filter((b) => b.trafficRules.some((r) => /结转|累计/.test(r) && !/不结转|不累计/.test(r)));
+const nonExpiringRule = brands.flatMap((b) => b.trafficRules.filter((r) => /永不过期|用完为止/.test(r)).map((r) => ({ b, r })))[0] ?? null;
+
+// ---------- 用完之后 ----------
+const TOPUP = /重置包|加油包|复购|叠加/;
+const topUps = brands.filter((b) => anyRule(b, TOPUP));
+const resetAtMonthly = brands.filter((b) => b.trafficRules.some((r) => /重置包/.test(r) && /月付价/.test(r)));
+const otherTopUps = topUps.filter((b) => !resetAtMonthly.includes(b)).map((b) => ({ b, r: b.trafficRules.find((r) => TOPUP.test(r)) ?? '' }));
+const packTopUpNotes = plans.filter((p) => p.type === 'non-expiring' && /重置|续费/.test(p.note ?? ''));
+// 同一品牌有多个同名流量包时（例如只按容量区分），补上容量，避免把某一档的备注说成整个系列的规定
+const packLabel = (p: (typeof plans)[number]) =>
+  plans.filter((q) => q.brandId === p.brandId && q.name === p.name).length > 1 ? `「${p.name}」（${fmtGB(p.trafficGB)}）` : `「${p.name}」`;
+
+// 重置包与升档的对照：取写明“重置包价格等于月付价”的第一家，以其最低月付档为基准
+const rb = resetAtMonthly[0] ?? null;
+const rbMonthly = rb
+  ? regularOffers.filter((o) => o.brandId === rb.id && o.type === 'cycle' && o.cycle === 'monthly' && o.monthlyGB != null).sort((a, b) => (a.monthlyGB as number) - (b.monthlyGB as number))
+  : [];
+const rbBase = rbMonthly[0] ?? null;
+const MULTIPLES = [1, 2, 3, 4];
+const resetRows = rbBase
+  ? MULTIPLES.map((k) => {
+      const need = (rbBase.monthlyGB as number) * k;
+      const resetCost = rbBase.price * k;
+      const tier: OfferRow | null = rbMonthly.filter((o) => (o.monthlyGB as number) >= need).sort((a, b) => a.price - b.price)[0] ?? null;
+      const verdict = k === 1 ? '无需补充' : tier == null ? '只能靠重置包' : resetCost < tier.price ? '买重置包更省' : resetCost > tier.price ? '直接买该档更省' : '两者相同';
+      return { k, need, resets: k - 1, resetCost, tier, verdict };
+    })
+  : [];
+const resetWins = resetRows.find((r) => r.k > 1 && r.tier != null && r.resetCost < r.tier.price) ?? null;
+const tierWins = resetRows.find((r) => r.k > 1 && r.tier != null && r.resetCost > r.tier.price) ?? null;
+
+// ---------- 倍率 ----------
+const multStated = brands.filter((b) => b.network.multiplier != null);
+const multUnstated = brands.filter((b) => b.network.multiplier == null);
+const multScoped = multStated.filter((b) => /周期套餐|常规|初阶|未列/.test(b.network.multiplier ?? ''));
+const multNot1x = multStated.filter((b) => !/1\s*x/i.test(b.network.multiplier ?? ''));
+const v1080 = (() => {
+  const r = USAGE_RATES.find((x) => x.key === 'v1080');
+  if (!r) throw new Error('/knowledge/traffic-rules/: USAGE_RATES 缺少 v1080');
+  return r;
+})();
+const EXAMPLE_MULTIPLIER = 2; // 假设的倍率，仅用于演示算法
+const SHARE_ON_HIGH = 0.3; // 假设一个月有 30% 的用量走在该倍率的节点上
+const effFactor = round((1 - SHARE_ON_HIGH) * 1 + SHARE_ON_HIGH * EXAMPLE_MULTIPLIER, 2);
+const entryGBs = summaries.map((s) => s.entry?.monthlyGB ?? null).filter((g): g is number => g != null);
+const modeEntry = [...new Set(entryGBs)].map((g) => ({ g, n: entryGBs.filter((x) => x === g).length })).sort((a, b) => b.n - a.n || a.g - b.g)[0] ?? null;
+const modeUsable = modeEntry ? round(modeEntry.g / effFactor, 1) : null;
+
+// ---------- 限速与带宽说法 ----------
+const speedFree = brands.filter((b) => anyRule(b, /不限速|不降速/));
+const peakScoped = speedFree.filter((b) => b.trafficRules.filter((r) => /不限速|不降速/.test(r)).every((r) => /高峰/.test(r)));
+const speedUnclear = brands.filter((b) => b.trafficRules.some((r) => /限速/.test(r) && /未说明/.test(r)));
+const speedSilent = brands.filter((b) => !anyRule(b, /限速|降速/));
+const bandwidthClaims = brands.filter((b) => anyRule(b, /Gbps|Mbps|带宽/));
+const bandwidthPerNode = bandwidthClaims.filter((b) => anyRule(b, /单节点/));
+const bandwidthEx = bandwidthClaims.flatMap((b) => b.trafficRules.filter((r) => /Gbps|Mbps|带宽/.test(r)).map((r) => ({ b, r })))[0] ?? null;
+
+// ---------- 对照表：按重置方式分组，组内按品牌名称 ----------
+const tableRows = resetGroups.flatMap((g) => g.list.map((b) => ({ b, label: g.label })));
+---
+<Base path="/knowledge/traffic-rules/">
+  <p slot="lead">
+    买到的 GB 数只是起点：流量在哪一天重置、没用完能不能留到下个月、用完以后怎么办、某些节点会不会按倍数扣量，都会改变一份流量实际够用多久。本页先讲清这几条规则，再逐家对照 {brands.length} 家品牌资料中的原文，其中写明当月余量不结转的有 {noRollover.length} 家。
+  </p>
+
+  <Section title="流量什么时候重置" id="reset" desc="重置是指周期套餐每过一个周期，可用流量恢复到套餐额度。下面按资料原文的写法归类，只看周期套餐。">
+    <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {resetGroups.map((g) => (
+        <li class="card card-tight min-w-0">
+          <div class="stat">
+            <span class="stat-label">{g.label}</span>
+            <span class="stat-value">{g.list.length} 家</span>
+            <span class="xs muted">{g.list.length > 0 ? names(g.list) : '无'}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+    <div class="prose mt-6">
+      <ul>
+        <li><strong>每自然月：</strong>每月 1 日统一重置。月中开通时，首个周期可能不满一个月；资料没有写首月是否按天折算流量，开通前值得问一句。</li>
+        <li><strong>按购买日每月：</strong>从下单那天起，每月的同一天重置。不论哪天开通，每个周期都是完整的一个月，月中购买不吃亏。</li>
+        <li><strong>每 {RESET_DAYS} 天：</strong>从开通起每满 {RESET_DAYS} 天刷新一次，不跟日历走。一年 {DAYS_PER_YEAR} 天约有 {cyclesPerYear} 个周期，比按月略多，但重置日会逐月往前挪，记日子时要留意。</li>
+        <li><strong>每月（未写起算日）：</strong>有 {groupOf('monthly').length} 家只写了“每月重置”或“按月重置”，没有写从哪天算起；买之前宜先确认是按自然月还是按购买日。</li>
+      </ul>
+      <p>
+        重置周期和套餐有效期是两回事：年付只决定你能用多久，流量照样按周期发放。{packRuleEx && <>年付小包就是典型，{packRuleEx.b.display}的资料写“{packRuleEx.r}”。</>}两者的区别展开讲在 <a href="/articles/validity-vs-traffic-reset/">有效期与流量重置的区别</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="没用完的流量会不会留到下个月" id="rollover">
+    <div class="prose">
+      <p>
+        {noRollover.length} 家写明当月没用完的流量不结转到下个月{rolloverYes.length === 0 ? '，没有一家写明可以结转或累计' : `，${names(rolloverYes)} 写了可以结转`}；其余 {brands.length - noRollover.length} 家没有提到，但没写不等于能累计，按不结转来规划更稳妥。
+      </p>
+      <p>
+        这意味着周期套餐卖的是“每个月的额度”：到了重置日，剩下的部分清零，既不退钱，也不留到下个月。所以给自己留余量是有代价的，在用不满的月份，多出来的那部分就是白付，能浪费多少可以看 <a href="/articles/unused-traffic-waste/">未用完的流量会造成多少浪费</a>。真正“用多少扣多少、不按月清零”的是不限时流量包{nonExpiringRule && <>，例如{nonExpiringRule.b.display}的资料写“{nonExpiringRule.r}”</>}；“不限时”与“永久”是不是一回事，见 <a href="/articles/non-expiring-vs-permanent-plans/">不限时与永久套餐的区别</a>，完整清单在 <a href="/plans/non-expiring/">不限时流量套餐</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="流量用完了怎么办" id="used-up">
+    <div class="prose">
+      <p>流量在月中用完，按资料里的写法，可以这样处理：</p>
+      <ul>
+        {resetAtMonthly.length > 0 && <li><strong>买重置包：</strong>{names(resetAtMonthly)} 写明可以购买同档重置包，价格等于该档的月付价。</li>}
+        {otherTopUps.length > 0 && <li><strong>复购、叠加或加油包：</strong>{otherTopUps.map((x) => `${x.b.display}写“${x.r}”`).join('；')}。</li>}
+        <li><strong>等下一次重置：</strong>什么都不买，到重置日自动恢复，代价是中间这段时间用不了。</li>
+      </ul>
+      <p>
+        写明补充办法的一共 {topUps.length} 家，其余 {brands.length - topUps.length} 家没有写，下单前可以问清：用完之后是停用、降速，还是可以单独买补充包，价格多少。{packTopUpNotes.length > 0 && `不限时流量包也有类似条款，${packTopUpNotes.map((p) => `${brandName(p.brandId)}${packLabel(p)}备注“${p.note}”`).join('，')}。`}
+      </p>
+    </div>
+    {rb && rbBase && resetRows.length > 0 && (
+      <>
+        <table class="dtable mt-4">
+          <caption>{rb.display}：用重置包补流量与直接买更大一档的对照 · 按“一次重置包换来同档一个月的流量”计算 · 月付价数据日期 {DATA_DATE}</caption>
+          <thead>
+            <tr><th scope="col">当月需要</th><th scope="col">用「{rbBase.planName}」加重置包</th><th scope="col">直接买能覆盖的最便宜一档</th><th scope="col">结论</th></tr>
+          </thead>
+          <tbody>
+            {resetRows.map((r) => (
+              <tr>
+                <td class="lead" data-label="当月需要">{fmtGB(r.need)}</td>
+                <td class="n" data-label="加重置包">{fmtCNY(r.resetCost)}<span class="xs muted block">{r.resets > 0 ? `月付 + ${r.resets} 次重置` : '只付月费'}</span></td>
+                <td class="n" data-label="直接买一档">{r.tier ? <>{fmtCNY(r.tier.price)}<span class="xs muted block">「{r.tier.planName}」{fmtGB(r.tier.monthlyGB)}</span></> : <span class="muted">没有单档能覆盖</span>}</td>
+                <td data-label="结论">{r.verdict}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div class="prose mt-6">
+          <p>
+            重置包和升档哪个划算，要看超出的用量有多少、档位之间隔得多远。以 {rb.display}最低一档「{rbBase.planName}」（{fmtGB(rbBase.monthlyGB)}，月付 {fmtCNY(rbBase.price)}）为例：{resetWins && resetWins.tier && `需要 ${fmtGB(resetWins.need)} 时，月付加 ${resetWins.resets} 次重置包共 ${fmtCNY(resetWins.resetCost)}，比直接买「${resetWins.tier.planName}」的 ${fmtCNY(resetWins.tier.price)} 便宜；`}{tierWins && tierWins.tier && `需要 ${fmtGB(tierWins.need)} 时，月付加 ${tierWins.resets} 次重置包共 ${fmtCNY(tierWins.resetCost)}，直接买「${tierWins.tier.planName}」只要 ${fmtCNY(tierWins.tier.price)}。`}结论并不随用量单调变化，所以没有“永远该升档”或“永远该买重置包”的答案。还要考虑到，重置包是在流量用完之后才派上用场，用完到补买之间难免受影响；如果连续几个月都要补，说明档位本身选小了，按实际用量换档更省心。资料没有写明重置之后下一次的重置日是否随之改变，这一点也要以品牌说明为准。
+          </p>
+        </div>
+      </>
+    )}
+  </Section>
+
+  <Section title="倍率：同样用 1 GB，可能扣得更多" id="multiplier">
+    <div class="prose">
+      <p>
+        倍率是流量的计费系数。在 1x 的节点上，用 1 GB 就从套餐里扣 1 GB；如果某个节点按 {EXAMPLE_MULTIPLIER} 倍计费，同样看 1 小时 1080p（约 {v1080.gbPerHour} GB），会扣掉 {round(v1080.gbPerHour * EXAMPLE_MULTIPLIER, 1)} GB。倍率高于 1 的节点让一份流量变“短”，低于 1 的则相反。
+      </p>
+      <p>
+        影响有多大，取决于你有多少用量走在这些节点上。假设一个月有 {round(SHARE_ON_HIGH * 100, 0)}% 的用量走在 {EXAMPLE_MULTIPLIER} 倍节点上，平均每用 1 GB 实际要扣 {effFactor} GB{modeEntry && modeUsable != null && <>；以入门档最常见的 {fmtGB(modeEntry.g)} 计（{modeEntry.n} 家品牌的最低一档是这个容量），真正能用到的只有约 {fmtGB(modeUsable)}</>}。这些数字只是演示算法的假设，不对应任何品牌的实际节点。
+      </p>
+      <p>
+        资料方面，{multStated.length} 家写了倍率说明，{multNot1x.length === 0 ? '写的都是 1x' : `其中 ${names(multNot1x)} 写的不是 1x`}{multScoped.length > 0 && <>；但{multScoped.map((b) => `${b.display}写的是“${b.network.multiplier}”`).join('，')}，适用范围有限定，其他套餐或档位的倍率要另外确认</>}。{multUnstated.length > 0 && `${multUnstated.length} 家没有提到倍率（${names(multUnstated)}），下单前值得问一句，长时间看视频的人尤其如此。`}
+      </p>
+    </div>
+  </Section>
+
+  <Section title="限速与带宽说法" id="speed">
+    <div class="prose">
+      <p>
+        “不限速”和“速度快”是两回事：前者说的是用量再大也不会被人为降速，后者取决于线路、时段和你自己的宽带。{speedFree.length} 家的资料写了“不限速”或“不降速”{peakScoped.length > 0 && `，其中 ${names(peakScoped)} 的说法限定在（晚）高峰时段`}{speedUnclear.length > 0 && `；${names(speedUnclear)} 的资料列了“是否限速”一项，内容却是未说明`}{speedSilent.length > 0 && `，${names(speedSilent)} 没有相关条目`}。
+      </p>
+      <p>
+        另有 {bandwidthClaims.length} 家写了带宽上限{bandwidthEx && <>，例如{bandwidthEx.b.display}的“{bandwidthEx.r}”</>}。这类数字是品牌标称的峰值{bandwidthPerNode.length > 0 && `（其中 ${bandwidthPerNode.length} 家写明指单个节点）`}，不是你家里能测出来的速度，实际速度还受宽带套餐、Wi-Fi、测试时段和测速服务器影响。以上都是品牌的说法，本站整理的测速记录见 <a href="/reviews/speed/">网络速度实测</a>，一次测速能说明什么、不能说明什么，见 <a href="/articles/single-speed-test-limitations/">为什么单次测速不能代表长期表现</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="各品牌流量规则对照" id="rules-table" desc="“流量规则原文”逐条摘自品牌资料；“重置方式”是本站按原文关键词做的归类，只针对周期套餐。">
+    <ul class="grid gap-3 grid-cols-1 xs:grid-cols-2 lg:grid-cols-4 mb-6">
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">写明余量不结转</span><span class="stat-value">{noRollover.length} 家</span><span class="xs muted">原文含“不结转”</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">出现“每 {RESET_DAYS} 天”</span><span class="stat-value">{every30Any.length} 家</span><span class="xs muted">{every30PackOnly.length > 0 ? `其中 ${every30PackOnly.length} 家只用于年付小包` : '均针对周期套餐'}</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">写明用完后的补充办法</span><span class="stat-value">{topUps.length} 家</span><span class="xs muted">重置包、加油包、复购或叠加</span></div></li>
+      <li class="card card-tight min-w-0"><div class="stat"><span class="stat-label">倍率未注明</span><span class="stat-value">{multUnstated.length} 家</span><span class="xs muted">资料没有倍率说明</span></div></li>
+    </ul>
+    <table class="dtable">
+      <caption>{brands.length} 家品牌的流量规则 · 按重置方式分组，组内按品牌名称排序（不代表推荐顺序）· 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col">重置方式</th><th scope="col">流量规则原文</th><th scope="col">倍率</th></tr>
+      </thead>
+      <tbody>
+        {tableRows.map(({ b, label }) => (
+          <tr data-brand={b.id}>
+            <td class="lead md:whitespace-nowrap" data-label="品牌"><a href={b.url}>{b.display}</a></td>
+            <td class="md:whitespace-nowrap" data-label="重置方式">{label}</td>
+            <td class="small max-md:text-left" data-label="规则原文">{b.trafficRules.length > 0 ? b.trafficRules.join('；') : <span class="muted">资料未注明</span>}</td>
+            <td class="small max-md:text-left" data-label="倍率">{b.network.multiplier ?? <span class="muted">资料未注明</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Section>
+</Base>

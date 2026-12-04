@@ -1,0 +1,124 @@
+---
+import Base from '../../layouts/Base.astro';
+import Section from '../../components/Section.astro';
+import PriceHistory from '../../components/tools/PriceHistory.astro';
+import { priceHistory, brands, DATA_DATE, type Brand } from '../../lib/data.ts';
+import { fmtCNY, monthlyEquivalent, CYCLE_MONTHS } from '../../lib/pricing.ts';
+
+type Entry = (typeof priceHistory.snapshots)[number]['entries'][number];
+const snapshots = [...priceHistory.snapshots].sort((a, b) => a.date.localeCompare(b.date));
+const count = snapshots.length;
+const first = snapshots[0] ?? null;
+const latest = snapshots[count - 1] ?? null;
+const brandOf = new Map(brands.map((b) => [b.id, b]));
+// 最新快照，按编辑推荐顺序排列（不是按价格排名）
+const rows = latest
+  ? latest.entries
+      .map((e) => ({ e, brand: brandOf.get(e.brandId) }))
+      .filter((x): x is { e: Entry; brand: Brand } => x.brand != null)
+      .sort((a, b) => a.brand.order - b.brand.order)
+  : [];
+const entryPrices = rows.map((r) => r.e.entryMonthly).filter((v): v is number => v != null);
+const annualPrices = rows.map((r) => r.e.minAnnual).filter((v): v is number => v != null);
+const minEntry = entryPrices.length ? Math.min(...entryPrices) : null;
+const maxEntry = entryPrices.length ? Math.max(...entryPrices) : null;
+const minAnnual = annualPrices.length ? Math.min(...annualPrices) : null;
+const maxAnnual = annualPrices.length ? Math.max(...annualPrices) : null;
+const yearMonths = CYCLE_MONTHS.annual;
+// 读表示例：取表中第一行同时有两项价格的品牌
+const sample = rows.find((r) => r.e.entryMonthly != null && r.e.minAnnual != null) ?? null;
+const sampleYearByMonthly = sample ? sample.e.entryMonthly! * yearMonths : null;
+const sampleAnnualPerMonth = sample ? monthlyEquivalent(sample.e.minAnnual!, yearMonths) : null;
+const samplePlansDiffer = sample ? sample.e.entryPlan !== sample.e.minAnnualPlan : false;
+---
+<Base path="/price-archive/">
+  <p slot="lead">
+    这里按资料导入日期保存各品牌“入门月付价”和“年付最低实付”的快照，留作日后对照。档案目前共有 {count} 个快照{latest && <>，最近一个的日期是 {latest.date}，记录了 {rows.length} 个品牌</>}。本站不回填、不推算更早的价格，{count < 2 ? '所以现在还谈不上任何涨跌。' : '价格变化只在已保存的快照之间比较。'}
+  </p>
+
+  <Section title="这份档案记录什么" id="what">
+    <div class="prose">
+      <p>
+        套餐价格会变，但多数品牌页面只显示当前售价，过去卖多少钱无从查起。价格档案的做法很简单：每次导入新资料后，把当天资料里的两个数字原样存下来，一个是<strong>入门月付价</strong>，一个是<strong>年付最低实付</strong>。以后再导入资料时追加一条新记录，旧记录保持原样，两条记录放在一起就能看出有没有变化。
+      </p>
+      <ul>
+        <li><strong>入门月付价</strong>：该品牌常规周期套餐里月付金额最低的一档，以及这一档的套餐名。</li>
+        <li><strong>年付最低实付</strong>：常规年付与年付小包里一次性支付金额最低的一档。这是购买时要一次付清的整笔钱，不是月费。</li>
+        <li>名称或备注带“限时”的活动档、独享定制套餐不参与取值，避免把短期活动价当成常规价格记入档案。</li>
+        <li>快照日期取资料库声明的更新日期，不是脚本运行或页面生成的日期。</li>
+      </ul>
+      <p>
+        档案不包含的内容同样需要说明：它没有首个快照之前的任何价格，没有两次快照之间每一天的价格，也不记录优惠码折后价。优惠码的适用条件与折后计算见<a href="/knowledge/discounts/">优惠与实际支付费用</a>，当前各品牌的入门价与价格区间见<a href="/pricing/">价格对比</a>，完整的档位与周期价格在各品牌资料页。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="最新快照" id="latest" desc={latest ? `快照日期 ${latest.date}。按编辑推荐顺序（站方指定）排列，不是价格排名。` : undefined}>
+    {latest && rows.length > 0 ? (
+      <table class="dtable">
+        <caption>各品牌入门月付价与年付最低实付 · 按编辑推荐顺序（站方指定）排列，不是价格排名 · 快照日期 {latest.date} · 不含限时档与独享定制</caption>
+        <thead>
+          <tr>
+            <th scope="col">品牌</th>
+            <th scope="col" class="n">入门月付</th>
+            <th scope="col">入门套餐</th>
+            <th scope="col" class="n">年付最低实付</th>
+            <th scope="col">对应年付套餐</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ e, brand }) => (
+            <tr>
+              <td class="lead" data-label="品牌"><a href={brand.url}>{brand.display}</a></td>
+              <td class="n" data-label="入门月付">{e.entryMonthly != null ? <span class="price">{fmtCNY(e.entryMonthly)}</span> : <span class="muted">资料未注明</span>}</td>
+              <td data-label="入门套餐">{e.entryPlan ?? '—'}</td>
+              <td class="n" data-label="年付最低实付">{e.minAnnual != null ? <span class="price">{fmtCNY(e.minAnnual)}</span> : <span class="muted">未收录年付</span>}</td>
+              <td data-label="对应年付套餐">{e.minAnnualPlan ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    ) : (
+      <p class="result-empty">档案中还没有任何快照。首个快照会在下一次资料导入后生成，在此之前没有可展示的价格记录。</p>
+    )}
+    {minEntry != null && maxEntry != null && minAnnual != null && maxAnnual != null && (
+      <p class="small muted mt-3">
+        这一快照中，入门月付价在 {fmtCNY(minEntry)} 到 {fmtCNY(maxEntry)} 之间，年付最低实付在 {fmtCNY(minAnnual)} 到 {fmtCNY(maxAnnual)} 之间。这只是同一天的横向分布，不说明价格的变化方向。
+      </p>
+    )}
+  </Section>
+
+  <Section title="按品牌查询快照" id="query" desc="选择品牌查看它在每个快照日期的记录。">
+    <PriceHistory />
+  </Section>
+
+  <Section title="怎样读这两列数字" id="reading">
+    <div class="prose">
+      <p>
+        两列数字往往不是同一个套餐。入门月付对应的是可以按月购买的最低档；年付最低实付常常来自“年付小包”，每月流量比入门月付档少，但必须一次付清一年的费用。把两者直接相减得不出“年付省了多少”，只能说明两种付款方式各自的最低门槛。
+      </p>
+      {sample && sampleYearByMonthly != null && sampleAnnualPerMonth != null && (
+        <p>
+          以表中的{sample.brand.display}为例：入门月付是「{sample.e.entryPlan}」{fmtCNY(sample.e.entryMonthly)}，按月连续买满 {yearMonths} 个月合计 {fmtCNY(sampleYearByMonthly)}；年付最低实付是「{sample.e.minAnnualPlan}」{fmtCNY(sample.e.minAnnual)}，平摊到每个月约 {fmtCNY(sampleAnnualPerMonth, 2)}。{samplePlansDiffer ? '这是两个不同的套餐，流量与线路都可能不一样，' : ''}比较前先到<a href={sample.brand.url}>品牌资料页</a>核对各自的每月流量，再决定哪一种更适合自己的用量。
+        </p>
+      )}
+      <p>
+        想知道年付要用满几个月才划算，可以用<a href="/calculator/">成本计算器</a>代入同一档套餐的月付价与年付价；“折合月费”与“实付金额”的区别，在<a href="/articles/monthly-equivalent-vs-actual-payment/">折合月费与实际付款</a>一文里有完整说明。
+      </p>
+      <h3>{count < 2 ? '为什么现在看不到变化' : '快照之间的差额怎样读'}</h3>
+      <p>
+        {count < 2
+          ? `档案目前只有 ${count} 个快照。一个时间点画不出走势，也无法判断某个价格是高是低、是刚调整过还是维持了很久。`
+          : `档案目前有 ${count} 个快照（${first?.date} 至 ${latest?.date}）。查询工具会列出相邻两个快照之间的差额，但两个日期之间是否有过其他调整，档案并不知道。`}
+        本站不会根据印象、第三方截图或推测补写过去的价格，也不会用“历史低价”“即将涨价”之类的说法描述任何品牌。{count < 2 && '等到后续资料导入、新的快照追加进来，上面的查询工具才会显示两次记录之间的差额。'}
+      </p>
+      <h3>使用时的注意事项</h3>
+      <ul>
+        <li>快照记录的是资料导入当天的标价，品牌随时可能调整；下单前请以品牌结算页显示的金额为准。</li>
+        <li>入门套餐可能被品牌更换或下架，前后两个快照的“入门月付”未必是同一档流量，对照时要看套餐名。</li>
+        <li>快照间隔取决于资料更新的频率，间隔内的短期促销不会被记录下来。</li>
+        <li>数据的取得方式与更正流程见<a href="/data-sources/">数据来源与更新记录</a>；当前数据更新日期为 {DATA_DATE}。</li>
+      </ul>
+    </div>
+  </Section>
+</Base>

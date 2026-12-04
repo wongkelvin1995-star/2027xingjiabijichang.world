@@ -1,0 +1,64 @@
+---
+// 用户需求匹配（归属页面 /guide/）：用途 → 估算月流量区间 → 结合预算、付款偏好与使用频率给出套餐类型建议和匹配报价。
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '用户需求匹配' } = Astro.props;
+const USES = [
+  { key: 'web', label: '网页与 AI' },
+  { key: 'video', label: '视频' },
+  { key: 'office', label: '办公' },
+  { key: 'download', label: '下载' },
+  { key: 'light', label: '偶尔用' },
+];
+---
+<div class="card" data-tool="consumer-match" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">按四步填写。工具先把用途换算成一个每月流量区间（换算假设会原样列出），再按固定规则从已收录的常规套餐里筛选。结果是基于公开报价的规则匹配，不是针对个人的效果承诺。</p>}
+
+  <fieldset class="min-w-0">
+    <legend class="label font-semibold text-navy">第 1 步 · 主要用途（可多选）</legend>
+    <div class="chips mt-2" role="group" aria-label="主要用途">
+      {USES.map((u) => <button type="button" class="chip min-h-[44px]" data-use={u.key} aria-pressed="false">{u.label}</button>)}
+    </div>
+    <label class="field mt-3 max-w-xs" data-download-field hidden>
+      <span class="label">每月大约下载多少 GB</span>
+      <input class="input num" type="number" name="downloadGB" min="0" step="10" inputmode="numeric" value="50" autocomplete="off" />
+      <span class="xs muted">下载量因人而异，这一项由你自己填写，直接计入估算。</span>
+    </label>
+  </fieldset>
+
+  <fieldset class="min-w-0 mt-5">
+    <legend class="label font-semibold text-navy">第 2 步 · 使用频率</legend>
+    <div class="chips mt-2" role="group" aria-label="使用频率">
+      <button type="button" class="chip min-h-[44px]" data-freq="daily" aria-pressed="true">每天</button>
+      <button type="button" class="chip min-h-[44px]" data-freq="weekly" aria-pressed="false">每周几次</button>
+      <button type="button" class="chip min-h-[44px]" data-freq="occasional" aria-pressed="false">偶尔</button>
+    </div>
+  </fieldset>
+
+  <div class="grid gap-5 sm:grid-cols-2 mt-5">
+    <label class="field">
+      <span class="label font-semibold">第 3 步 · 每月预算（元/月，可不填）</span>
+      <input class="input num" type="number" name="budget" min="1" step="1" inputmode="decimal" placeholder="例如 25" autocomplete="off" />
+      {!compact && <span class="xs muted">按折合月费比较；不填则不按预算筛选。</span>}
+    </label>
+    <fieldset class="min-w-0">
+      <legend class="label font-semibold text-navy">第 4 步 · 付款偏好</legend>
+      <div class="chips mt-2" role="group" aria-label="付款偏好">
+        <button type="button" class="chip min-h-[44px]" data-pay="monthly" aria-pressed="true">只想月付</button>
+        <button type="button" class="chip min-h-[44px]" data-pay="prepay" aria-pressed="false">可以预付</button>
+      </div>
+      {!compact && <p class="xs muted mt-1">“可以预付”指接受季付、年付或一次性买断流量包，需要一次付清整笔费用。</p>}
+    </fieldset>
+  </div>
+
+  <div class="mt-4">
+    <button type="button" class="btn btn-primary" data-run>查看匹配结果</button>
+  </div>
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">先在第 1 步选择至少一种用途，这里会给出估算的月流量区间、建议的套餐类型和匹配的已收录报价。</p>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/consumer-match.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="consumer-match"]').forEach(init);
+</script>

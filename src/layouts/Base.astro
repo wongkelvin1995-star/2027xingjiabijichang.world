@@ -1,0 +1,90 @@
+---
+// 全站唯一布局。用法：<Base path="/pricing/"> ... </Base>
+// - Title / Description / H1 / Canonical / Robots / OG / JSON-LD 全部由注册表生成
+// - 默认渲染页头（面包屑 + H1 + lead 插槽）与页尾的“相关页面”；首页传 hero={false} 自行渲染 H1
+import '../styles/global.css';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import RelatedLinks from '../components/RelatedLinks.astro';
+import { SITE, PREVIEW, meta, crumbs, jsonLdFor } from '../lib/site.ts';
+import { DATA_DATE } from '../lib/data.ts';
+
+interface Props {
+  path: string;
+  hero?: boolean;
+  /** 页头是否显示“数据更新日期”（纯说明类页面可关闭） */
+  showDataDate?: boolean;
+  /** 追加的 JSON-LD（如 ItemList、Article） */
+  schema?: Record<string, unknown>[];
+  /** 强制 noindex（如资料不足的页面） */
+  noindex?: boolean;
+  ogType?: 'website' | 'article';
+  related?: boolean;
+}
+const { path, hero = true, showDataDate = true, schema = [], noindex = false, ogType = 'website', related = true } = Astro.props;
+const m = meta(path);
+const robots = PREVIEW || noindex || m.indexStatus !== 'index' ? 'noindex, follow' : 'index, follow, max-image-preview:large';
+const trail = crumbs(path);
+const ld = jsonLdFor(path, schema);
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{m.title}</title>
+    <meta name="description" content={m.description} />
+    <link rel="canonical" href={m.canonical} />
+    <meta name="robots" content={robots} />
+    <meta name="theme-color" content="#102A43" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="sitemap" href="/sitemap.xml" />
+    <meta property="og:type" content={ogType} />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:title" content={m.ogTitle} />
+    <meta property="og:description" content={m.ogDescription} />
+    <meta property="og:url" content={m.canonical} />
+    <meta property="og:image" content={`${SITE.url}/og-default.png`} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={m.ogTitle} />
+    <meta name="twitter:description" content={m.ogDescription} />
+    <meta name="twitter:image" content={`${SITE.url}/og-default.png`} />
+    {ld.map((x) => <script type="application/ld+json" set:html={JSON.stringify(x)} />)}
+  </head>
+  <body>
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 btn btn-navy">跳到正文</a>
+    <Header current={path} />
+    <main id="main">
+      {hero && (
+        <div class="bg-white border-b border-line">
+          <div class="wrap py-6 md:py-8">
+            {trail.length > 1 && (
+              <nav aria-label="面包屑" class="xs muted mb-3">
+                <ol class="flex flex-wrap gap-x-1.5 gap-y-1">
+                  {trail.map((c, i) => (
+                    <li class="flex items-center gap-1.5">
+                      {i > 0 && <span aria-hidden="true">/</span>}
+                      {i < trail.length - 1 ? <a href={c.url} class="text-muted hover:text-navy">{c.name}</a> : <span aria-current="page" class="text-navy">{c.name}</span>}
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            )}
+            <h1>{m.h1}</h1>
+            <div class="mt-3 max-w-[76ch] text-[16px] md:text-[17px] leading-[1.8] text-graphite">
+              <slot name="lead" />
+            </div>
+            {showDataDate && DATA_DATE && (
+              <p class="xs muted mt-3">数据更新：<time datetime={DATA_DATE}>{DATA_DATE}</time>（北京时间）· 价格单位人民币 · <a href="/data-sources/">数据来源</a></p>
+            )}
+          </div>
+        </div>
+      )}
+      <slot />
+      {related && path !== '/' && <RelatedLinks path={path} />}
+    </main>
+    <Footer />
+  </body>
+</html>

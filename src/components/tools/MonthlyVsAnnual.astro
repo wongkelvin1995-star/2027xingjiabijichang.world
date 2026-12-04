@@ -1,0 +1,39 @@
+---
+// 12 Monthly vs Annual · 月付与年付比较（归属页面 /calculator/）
+interface Props { compact?: boolean; title?: string }
+const { compact = false, title = '月付与年付比较' } = Astro.props;
+---
+<div class="card" data-tool="monthly-vs-annual" data-compact={compact ? '1' : undefined}>
+  {!compact && <h3 class="mb-1">{title}</h3>}
+  {!compact && <p class="small muted mb-4">比较同一个套餐按月续费和一次买一年的花费差别，并按你预计真正会用的月数，判断哪种付法花钱更少。</p>}
+  <label class="field">
+    <span class="label">从已收录套餐填入（可不选）</span>
+    <select class="input" name="preset">
+      <option value="">手动填写，不使用已收录套餐</option>
+    </select>
+    <span class="xs muted" data-preset-note></span>
+  </label>
+  <div class="grid gap-4 mt-4 grid-cols-1 sm:grid-cols-3">
+    <label class="field">
+      <span class="label">月付价（元/月）</span>
+      <input class="input num" type="number" name="monthly" min="0.01" step="0.01" inputmode="decimal" placeholder="例如 20" autocomplete="off" />
+    </label>
+    <label class="field">
+      <span class="label">年付价（元/年）</span>
+      <input class="input num" type="number" name="annual" min="0.01" step="0.01" inputmode="decimal" placeholder="例如 204" autocomplete="off" />
+      {!compact && <span class="xs muted">一次付清的整年费用。</span>}
+    </label>
+    <label class="field">
+      <span class="label">预计实际使用月数（1–12）</span>
+      <input class="input num" type="number" name="monthsUsed" min="1" max="12" step="1" inputmode="numeric" value="12" autocomplete="off" />
+      {!compact && <span class="xs muted">不确定能用满一年时，填一个保守的数字。</span>}
+    </label>
+  </div>
+  <div class="mt-4 min-w-0" data-result aria-live="polite">
+    <p class="result-empty">填写同一套餐的月付价和年付价后显示比较结果；也可以从上方选择已收录套餐自动填入。</p>
+  </div>
+</div>
+<script>
+  import { init } from '../../tools/monthly-vs-annual.ts';
+  document.querySelectorAll<HTMLElement>('[data-tool="monthly-vs-annual"]').forEach(init);
+</script>

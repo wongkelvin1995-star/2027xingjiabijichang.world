@@ -1,0 +1,203 @@
+---
+// /knowledge/privacy/ 账户隐私与安全（消费者视角）：注册信息、付款方式、订阅链接与账号凭证、
+// 来路不明的客户端与转售订阅、识别冒充品牌的销售渠道、服务停止时的预付款。
+// 本页只讲读者在第三方品牌那里的账户；本站自身的信息处理见 /privacy/。
+// 多人共用的条款问题在 /knowledge/device-limits/，退款条款在 /knowledge/refund/，本页不重复。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import { brands, discounts, offers, regularOffers, brandFacts, DATA_DATE, type Brand } from '../../../lib/data.ts';
+import { WEIGHTS } from '../../../lib/score.ts';
+import { fmtCNY, fmtGB } from '../../../lib/pricing.ts';
+
+const names = (xs: Brand[]) => xs.map((b) => b.display).join('、');
+const sup = (b: Brand, k: string): string => b.support[k] ?? '';
+const dev = (b: Brand, k: string): string => b.devices[k] ?? '';
+
+// ---------- 注册 ----------
+const regSteps = brands.filter((b) => b.purchaseSteps.some((s) => /注册/.test(s)));
+const appOnly = brands.filter((b) => /^(不提供|不对外发放|不再提供)/.test(dev(b, '订阅链接')));
+
+// ---------- 付款方式（拆分规则与 brandFacts 的 payMethods 一致） ----------
+const payOf = (b: Brand) => sup(b, '付款方式');
+const payTokens = (b: Brand) =>
+  payOf(b)
+    .replace(/需联系客服|仅支持/g, '')
+    .split(/[、，,；;]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+const payListed = brands.filter((b) => payOf(b) !== '');
+const payUnstated = brands.filter((b) => payOf(b) === '');
+const methodCounts = [...new Set(payListed.flatMap(payTokens))]
+  .map((m) => ({ m, n: payListed.filter((b) => payTokens(b).includes(m)).length }))
+  .sort((a, b) => b.n - a.n);
+const payQualified = payListed.filter((b) => /需联系客服|仅支持/.test(payOf(b)));
+const cryptoPay = methodCounts.find((x) => /USDT/i.test(x.m)) ?? null;
+const serviceDim = WEIGHTS.find((w) => w.key === 'service') ?? null;
+
+// ---------- 订阅链接与账号凭证 ----------
+const leakReason = brands.filter((b) => /外泄/.test(dev(b, '订阅链接')));
+const credentialNotes = brands.flatMap((b) => b.supportNotes.filter((n) => /凭证|密码|验证码/.test(n)).map((n) => ({ b, n })));
+
+// ---------- 下载渠道与转售 ----------
+const websiteOnly = brands.filter((b) => /仅限官网/.test(dev(b, '下载渠道')));
+const resaleWarn = brands.filter((b) => /网上出售/.test(dev(b, '下载渠道')));
+
+// ---------- 防骗提醒与对照依据 ----------
+const fraud = brands.map((b) => ({ b, t: sup(b, '防骗提醒') })).filter((x) => x.t !== '');
+const fraudCommon = (() => {
+  const freq = new Map<string, number>();
+  for (const x of fraud) freq.set(x.t, (freq.get(x.t) ?? 0) + 1);
+  const top = [...freq.entries()].sort((a, b) => b[1] - a[1])[0];
+  return top && top[1] > 1 ? { t: top[0], n: top[1] } : null;
+})();
+const fraudOwn = fraud.filter((x) => fraudCommon == null || x.t !== fraudCommon.t);
+const monthlyPrices = regularOffers.filter((o) => o.type === 'cycle' && o.cycle === 'monthly').map((o) => o.price);
+const minMonthly = monthlyPrices.length > 0 ? Math.min(...monthlyPrices) : null;
+// 限时档不在 regularOffers 里，但它的月付确实可能低于常规月付最低价，要单独说明，避免把真实的限时价当成可疑信息
+const limitedMonthly = minMonthly != null
+  ? offers.filter((o) => o.limited && o.type === 'cycle' && o.cycle === 'monthly' && o.price < minMonthly).sort((a, b) => a.price - b.price)
+  : [];
+const rated = discounts.filter((d) => d.rate != null).sort((a, b) => (a.rate as number) - (b.rate as number));
+const deepest = rated[0] ?? null;
+const channelsListed = brands.filter((b) => sup(b, '客服渠道') !== '');
+const viaPanel = channelsListed.filter((b) => /工单|在线客服/.test(sup(b, '客服渠道')));
+
+// ---------- 预付 ----------
+const refundSupported = brands.filter((b) => brandFacts(b).refund === 'supported');
+const packOffers = regularOffers.filter((o) => o.type === 'non-expiring');
+const packBrandCount = new Set(packOffers.map((o) => o.brandId)).size;
+const maxPack = [...packOffers].sort((a, b) => b.price - a.price)[0] ?? null;
+---
+<Base path="/knowledge/privacy/">
+  <p slot="lead">
+    在机场品牌那里注册、付款和使用，会留下邮箱、密码、订单与付款记录；订阅链接更像一把钥匙，拿到它的人往往能直接用你的流量。本页从消费者一侧梳理这些环节各要注意什么，并对照 {brands.length} 家品牌资料里的付款方式、下载渠道与防骗提醒原文。
+  </p>
+
+  <Section title="注册账号：只交出必要的信息" id="register">
+    <p class="callout small mb-6">本页讲的是你在各机场品牌那里的账户与付款。本站自身如何处理访问者信息，请看 <a href="/privacy/">本站隐私说明</a>。</p>
+    <div class="prose">
+      <p>
+        资料里 {regSteps.length} 家品牌的购买步骤都从“注册账号”开始，之后用同一个账号登录客户端、查看订单。资料没有写注册时要填哪些信息，以注册页的实际要求为准。下面几条做法与品牌无关，注册哪一家都适用：
+      </p>
+      <ul>
+        <li><strong>只填必填项。</strong>昵称、手机号这类选填内容，不填也不影响使用的就不填；交出去的信息越少，日后可能泄露的也越少。</li>
+        <li><strong>用一个单独的邮箱。</strong>找回密码、接收订单通知都靠注册邮箱，所以它要能长期登录；专门用于订阅类服务，即使泄露，牵连到的其他账户也少。</li>
+        <li><strong>密码不与其他网站重复。</strong>{appOnly.length} 家不提供订阅链接，只能在品牌客户端里用账号登录，账号密码就是使用这项服务的全部凭证。它若和邮箱、社交账号用的是同一个密码，一处泄露就会处处受牵连；交给密码管理器生成和保存更省事。</li>
+        <li><strong>打开能打开的保护。</strong>用户中心如果提供两步验证或登录提醒，就把它打开。资料没有写各家是否提供，需要自己到账户设置里看。</li>
+      </ul>
+    </div>
+  </Section>
+
+  <Section title="付款方式的考量" id="payment" desc={`统计自品牌资料中的“付款方式”一栏，同一家列出多种方式时分别计入 · 数据日期 ${DATA_DATE}`}>
+    <ul class="grid gap-3 grid-cols-1 xs:grid-cols-2 lg:grid-cols-4">
+      {methodCounts.map((x) => (
+        <li class="card card-tight min-w-0">
+          <div class="stat">
+            <span class="stat-label">{x.m}</span>
+            <span class="stat-value">{x.n} 家</span>
+            <span class="xs muted">资料写明可用（共 {payListed.length} 家列出付款方式）</span>
+          </div>
+        </li>
+      ))}
+      <li class="card card-tight min-w-0">
+        <div class="stat">
+          <span class="stat-label">资料未注明付款方式</span>
+          <span class="stat-value">{payUnstated.length} 家</span>
+          <span class="xs muted">{payUnstated.length > 0 ? names(payUnstated) : '每家都有说明'}</span>
+        </div>
+      </li>
+    </ul>
+    <div class="prose mt-6">
+      <p>
+        {payQualified.length > 0 && <>列出付款方式的品牌里，有的另有说明：{payQualified.map((b) => `${b.display}写的是“${payOf(b)}”`).join('；')}。</>}付款方式决定了出问题时你手里有什么凭据，可以这样考虑：
+      </p>
+      <ul>
+        <li><strong>支付平台付款：</strong>支付记录会显示收款方、金额和时间。扣了款却没开通、金额与结算页对不上时，可以拿这条记录和订单号与商家核对。</li>
+        {cryptoPay && (
+          <li><strong>{cryptoPay.m} 等加密货币：</strong>资料列出这一方式的有 {cryptoPay.n} 家。这类转账一经确认通常无法撤回，也不在支付平台的交易纠纷处理范围之内；地址或网络填错，钱多半追不回来。收款地址只认结算页上显示的那一个。</li>
+        )}
+        <li><strong>要找客服才能用的付款方式：</strong>只在品牌网站里的工单或在线客服确认付款信息。群聊或私信里有人给你一个个人收款账户，不要转账。</li>
+        <li><strong>留存凭证：</strong>付款后把订单号、付款截图和当时的套餐页面一起保存下来，后文讲到的服务停止、退款交涉都用得上。</li>
+      </ul>
+      {serviceDim && (
+        <p>
+          另外说明一点：本站评估标准把资料列出的付款方式数量计入“{serviceDim.label}”一项，衡量的是付款是否方便，并不代表哪一种方式更安全，评分规则见 <a href="/methodology/">评估标准</a>。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="订阅链接与账号凭证" id="credentials">
+    <div class="prose">
+      <p>
+        订阅链接是一串带有账户身份信息的地址，客户端凭它获取节点。拿到这串地址的人，往往不需要知道你的密码就能导入使用，消耗的是你的流量。品牌收紧订阅链接也和这一点有关：{leakReason.length} 家在资料里把订阅外泄列为调整的理由，各家的具体规定见 <a href="/knowledge/device-limits/#clients">设备与账户限制</a>。不论你用的是订阅链接还是账号登录，保管的办法差不多：
+      </p>
+      <ul>
+        <li>不在群聊、论坛、截图和录屏里露出订阅地址、它的二维码或账号密码；向别人求助时，先打码再发。</li>
+        <li>发现流量消耗得比自己估计的快很多时，先改密码，再看用户中心有没有重置订阅链接的选项，没有就联系客服处理。</li>
+        <li>任何人私下向你要密码、订阅链接或邮箱验证码，都不要给。{credentialNotes.length > 0 && `${credentialNotes.map((x) => `${x.b.display}的资料特别注明“${x.n}”`).join('；')}；`}以客服名义主动私信索要的，应先当作冒充对待。</li>
+      </ul>
+    </div>
+  </Section>
+
+  <Section title="来路不明的客户端与转售订阅" id="unofficial">
+    <div class="prose">
+      <p>
+        {resaleWarn.length === brands.length ? `${brands.length} 家品牌的资料都` : `${resaleWarn.length} 家品牌的资料`}提醒：网上出售的订阅链接、网盘分发的客户端，都不是品牌自己的渠道；{websiteOnly.length === brands.length && resaleWarn.length === brands.length ? '也都注明客户端仅限从官网下载' : `写明客户端只能从官网下载的有 ${websiteOnly.length} 家`}。站在消费者的角度，这两类东西的风险各不相同：
+      </p>
+      <ul>
+        <li><strong>来路不明的客户端：</strong>安装包有没有被改动、会不会额外收集数据，下载的人无从判断。客户端能接触到你的账号和网络连接，来源说不清的就不要装，更新也只从品牌网站获取。</li>
+        <li><strong>转售的订阅：</strong>你买到的很可能是别人账户下的订阅，原账户一改密码或重置链接就会失效；你和品牌之间没有订单关系，出了问题品牌也无从受理。</li>
+        <li><strong>说不清来源的低价：</strong>某个渠道的价格明显低于品牌结算页时，先弄清差价从哪里来，背后可能就是上面这两种情况。</li>
+      </ul>
+    </div>
+  </Section>
+
+  <Section title="识别冒充品牌的销售渠道" id="impostors">
+    <div class="prose">
+      <p>
+        {fraudCommon && <>资料里的防骗提醒，有 {fraudCommon.n} 家用的是同一句话：“{fraudCommon.t}”。</>}{fraudOwn.length > 0 && <>{fraudOwn.map((x) => `${x.b.display}写得更具体：“${x.t}”`).join('；')}。</>}这些提醒可以落实成几个对照动作：
+      </p>
+      <ol>
+        {minMonthly != null && (
+          <li><strong>对照标价。</strong>本站收录的 {brands.length} 家品牌里，常规套餐按月付款最便宜的一档是 {fmtCNY(minMonthly)}{limitedMonthly.length > 0 && `；比它更低的月付只有标明限时的档位（${limitedMonthly.map((o) => `${o.brandName}「${o.planName}」${fmtCNY(o.price)}`).join('、')}）`}。{limitedMonthly.length > 0 ? '其余更低的' : '比这更低的'}“每月价格”，都是长周期或年付小包按月平摊出来的折合月费，下单时要一次付清整笔费用；号称月付、价格又明显低于这些标价的，先当作可疑信息。各家标价见 <a href="/pricing/">价格对比</a>。</li>
+        )}
+        {deepest && (
+          <li><strong>对照优惠码。</strong>本站整理的 {discounts.length} 个优惠码里，写明折扣幅度的有 {rated.length} 个，幅度最大的是 {deepest.discountText ?? '资料未注明'}。声称折扣远超这个幅度、甚至免费的码，先回到品牌结算页核实，条件见 <a href="/knowledge/discounts/">优惠码与实际支付</a>。</li>
+        )}
+        <li><strong>对照入口。</strong>从自己收藏的品牌网址进入，不点陌生人发来的“官网”链接；注册和付款都在品牌网站上完成，不经过中间人。</li>
+        <li><strong>对照客服渠道。</strong>资料写明客服渠道的 {channelsListed.length} 家里，{viaPanel.length} 家包含工单或在线客服，渠道写在各家的 <a href="/brands/">品牌资料</a> 页。主动加你、催你尽快付款的“客服”，先当作冒充。</li>
+      </ol>
+      <p>
+        需要说明，本站不认证任何品牌网址的真伪，入口真假仍要靠上面几条自行对照。品牌资料页上通往品牌网站的按钮是推广链接，链接里带有推广标识，经由它注册，品牌会知道你来自本站，本站可能因此获得返佣，详见 <a href="/disclosure/">利益披露</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="服务停止时，预付的钱怎么办" id="prepaid">
+    <div class="prose">
+      <p>
+        账户里没用完的流量、已经预付的月份，说到底都是对品牌的一项权益，能不能兑现，取决于品牌是否继续运营、是否履行条款。{brands.length} 家里资料写明可以申请退款的只有 {refundSupported.length} 家；退款条款的逐家对照和预付风险，见 <a href="/knowledge/refund/">退款与消费风险</a>。
+      </p>
+      {maxPack && (
+        <p>
+          不限时流量包尤其值得多想一步：{packBrandCount} 家品牌出售这类流量包，单个售价最高的是 {maxPack.brandName}「{maxPack.planName}」，{fmtGB(maxPack.totalGB)}、{fmtCNY(maxPack.price)}。“不限时”说的是流量不按月清零，并不代表服务一定长期存在；一次买得越多，押在一家服务上的钱也越多。
+        </p>
+      )}
+      <p>从账户这一侧，还有两件事可以提前做：</p>
+      <ul>
+        <li>把订单号、付款凭证和购买时的套餐页面截图保存在自己的设备上。服务一旦停止，用户中心可能无法登录，记录也就查不到了。</li>
+        <li>决定不再使用某个服务时，可以问客服能否注销账户、删除注册信息；至少确认这个账户的密码没有在别处使用。</li>
+      </ul>
+    </div>
+  </Section>
+
+  <Section title="本页的范围" id="scope">
+    <div class="prose">
+      <p>
+        本页讨论的是你在第三方品牌那里的账户与付款，依据是 {DATA_DATE} 的品牌资料和通用的账户安全常识。各家实际的注册要求、账户设置和隐私政策，以品牌网站当时的说明为准；本站没有逐家核实这些设置，也看不到你在品牌那里的账户与订单。本站自身如何处理访问者信息，见 <a href="/privacy/">本站隐私说明</a>；多台设备、多人共用的规定，见 <a href="/knowledge/device-limits/">设备与账户限制</a>。
+      </p>
+      <p>使用任何网络服务，请遵守所在地法律法规。</p>
+    </div>
+  </Section>
+</Base>

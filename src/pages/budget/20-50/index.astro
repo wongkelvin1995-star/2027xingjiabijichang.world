@@ -1,0 +1,356 @@
+---
+// /budget/20-50/ 折合月费 20 元至不足 50 元的价格带：各品牌月付入门档与进阶档所在的价位。
+// 本页的重点是档内两组月付（入门档 / 进阶档）的比较：多付的钱换来多少流量、每 GB 成本降多少，以及各品牌在本档的最低每 GB 成本。
+// 全部月付报价的清单在 /plans/monthly/；档位之间流量以外的差别在 /plans/。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import OfferTable from '../../../components/OfferTable.astro';
+import { offers, regularOffers, byBand, DATA_DATE, type OfferRow } from '../../../lib/data.ts';
+import { BUDGET_BANDS, CYCLES, USAGE_RATES, effectiveCostPerGB, estimateMonthlyGB, fmtCNY, fmtGB, fmtPerGB, fmtPct, round, type BudgetBand } from '../../../lib/pricing.ts';
+
+const BAND: BudgetBand = '20-50';
+const bandIndex = BUDGET_BANDS.findIndex((b) => b.key === BAND);
+const band = BUDGET_BANDS[bandIndex];
+if (!band) throw new Error('/budget/20-50/: 预算档定义缺失');
+const lowerBand = BUDGET_BANDS[bandIndex - 1] ?? null;
+const upperBand = BUDGET_BANDS[bandIndex + 1] ?? null;
+/** 预付表最多列出的条数；月付按两组分别全部列出 */
+const PREPAID_LIMIT = 20;
+/** 本页的分组口径：每月流量不足该值记为入门档，达到该值记为进阶档 */
+const SPLIT_GB = 250;
+
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const nums = (xs: (number | null)[]) => xs.filter((v): v is number => v != null);
+const names = (xs: string[]) => xs.join('、');
+/** 把名称接进中文句子：以字母或数字开头（结尾）的名称补一个空格，以汉字开头（结尾）的不补 */
+const spBefore = (s: string) => (/^[A-Za-z0-9]/.test(s) ? ` ${s}` : s);
+const spAfter = (s: string) => (/[A-Za-z0-9]$/.test(s) ? `${s} ` : s);
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+const cnyRange = (xs: number[], d?: number) => (xs.length === 0 ? '—' : minOf(xs) === maxOf(xs) ? fmtCNY(minOf(xs), d) : `${fmtCNY(minOf(xs), d)}–${fmtCNY(maxOf(xs), d)}`);
+const perGBRange = (xs: number[]) => (xs.length === 0 ? '—' : minOf(xs) === maxOf(xs) ? fmtPerGB(minOf(xs)) : `${fmtPerGB(minOf(xs))}–${fmtPerGB(maxOf(xs))}`);
+const gbRange = (xs: number[]) => {
+  if (xs.length === 0) return '—';
+  const lo = minOf(xs);
+  const hi = maxOf(xs);
+  if (lo === hi) return fmtGB(lo);
+  return hi < 1000 ? `${lo}–${hi} GB` : `${fmtGB(lo)}–${fmtGB(hi)}`;
+};
+/** 出现次数最多的值（并列时取较小值） */
+const modeOf = (xs: number[]) => {
+  const m = new Map<number, number>();
+  for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1);
+  const [value, count] = [...m.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+  return { value, count };
+};
+const byName = (a: OfferRow, b: OfferRow) => a.brandName.localeCompare(b.brandName, 'zh-Hans-CN');
+/** 每 GB 成本从低到高；相同时按实付金额，再相同按品牌名称（与编辑推荐顺序无关） */
+const byPerGB = (a: OfferRow, b: OfferRow) => (a.perGB ?? Infinity) - (b.perGB ?? Infinity) || a.price - b.price || byName(a, b);
+const planLabel = (o: OfferRow) => `${o.brandName}「${o.planName}」`;
+
+// ---------- 本档报价，按付款现实拆成两组 ----------
+const list = byBand(BAND);
+if (list.length === 0) throw new Error('/budget/20-50/: 该预算档没有报价数据');
+const monthly = list.filter((o) => o.cycle === 'monthly').sort(byPerGB);
+const prepaid = list.filter((o) => o.cycle !== 'monthly').sort(byPerGB);
+const brandIds = [...new Set(list.map((o) => o.brandId))];
+const gbs = nums(list.map((o) => o.monthlyGB));
+const monthlyPrices = monthly.map((o) => o.price);
+const prepaidPrices = prepaid.map((o) => o.price);
+const cycleCounts = CYCLES.map((c) => ({ label: c.label, n: list.filter((o) => o.cycle === c.key).length })).filter((c) => c.n > 0);
+// 一次性流量包没有购买周期（band 为 null），不属于任何一档；这里只取数量用于说明
+const packCount = offers.filter((o) => o.type === 'non-expiring').length;
+
+// ---------- 月付的两组：入门档与进阶档 ----------
+const entryM = monthly.filter((o) => o.monthlyGB != null && o.monthlyGB < SPLIT_GB);
+const advM = monthly.filter((o) => o.monthlyGB != null && o.monthlyGB >= SPLIT_GB);
+if (entryM.length === 0 || advM.length === 0) throw new Error('/budget/20-50/: 本档月付报价无法分成入门档与进阶档两组，页面内容需要重写');
+const tierStat = (label: string, rs: OfferRow[]) => {
+  const prices = rs.map((o) => o.price);
+  const g = nums(rs.map((o) => o.monthlyGB));
+  const pg = nums(rs.map((o) => o.perGB));
+  return { label, n: rs.length, brands: new Set(rs.map((o) => o.brandId)).size, prices, medPrice: median(prices), gbs: g, mode: modeOf(g), perGBs: pg, medPerGB: median(pg) };
+};
+const entryT = tierStat('入门档', entryM);
+const advT = tierStat('进阶档', advM);
+const tiers = [entryT, advT];
+/** 进阶档里出现次数最多的流量额度，用来给这一组命名（例如“300 GB 级”） */
+const advName = `${fmtGB(advT.mode.value)} 级`;
+
+// ---------- 月付覆盖：四档对比 + 各品牌最低月付档落在哪一档 ----------
+const coverage = BUDGET_BANDS.map((b) => {
+  const ms = byBand(b.key).filter((o) => o.cycle === 'monthly');
+  return { key: b.key, label: b.label, n: ms.length, brands: new Set(ms.map((o) => o.brandId)).size };
+});
+const here = coverage.find((b) => b.key === BAND);
+const monthlyBrands = here?.brands ?? 0;
+const widestCoverage = coverage.every((b) => b.brands <= monthlyBrands);
+const otherCoverage = coverage.filter((b) => b.key !== BAND);
+const lowerCov = lowerBand ? coverage.find((b) => b.key === lowerBand.key) ?? null : null;
+const allMonthly = regularOffers.filter((o) => o.cycle === 'monthly' && o.type === 'cycle');
+const entryOffers = [...new Set(allMonthly.map((o) => o.brandId))].map((id) => allMonthly.filter((o) => o.brandId === id).sort((a, b) => a.price - b.price)[0]);
+const entryHere = entryOffers.filter((o) => o.band === BAND).length;
+
+// ---------- 同品牌从入门档升到进阶档（两档月付都在本档的品牌） ----------
+const pairs = brandIds
+  .map((id) => {
+    const lo = entryM.filter((o) => o.brandId === id).sort((a, b) => a.price - b.price)[0];
+    const hi = advM.filter((o) => o.brandId === id).sort((a, b) => a.price - b.price)[0];
+    if (!lo || !hi || lo.monthlyGB == null || hi.monthlyGB == null || lo.perGB == null || hi.perGB == null) return null;
+    const dPrice = hi.price - lo.price;
+    const dGB = hi.monthlyGB - lo.monthlyGB;
+    if (!(dPrice > 0) || !(dGB > 0)) return null;
+    return {
+      lo,
+      hi,
+      loGB: lo.monthlyGB,
+      hiGB: hi.monthlyGB,
+      dPrice,
+      dGB,
+      marginal: dPrice / dGB, // 新增流量的单价
+      drop: 1 - hi.perGB / lo.perGB, // 整体每 GB 成本的降幅
+      threshold: (hi.price * lo.monthlyGB) / lo.price, // 进阶档实际每 GB 成本低于入门档名义单价所需的月用量
+    };
+  })
+  .filter((p): p is NonNullable<typeof p> => p != null)
+  .sort((a, b) => a.marginal - b.marginal || a.hi.price - b.hi.price || byName(a.hi, b.hi));
+const noPairBrands = brandIds.length - pairs.length;
+const exBest = pairs[0] ?? null;
+const exBestAtLow = exBest ? effectiveCostPerGB(exBest.hi.price, exBest.hiGB, exBest.loGB) : null;
+// 新增流量单价最高的一组（并列的全部列出，不从中任选一家）
+const maxMarginal = pairs.length > 0 ? maxOf(pairs.map((p) => p.marginal)) : null;
+const worstGroup = maxMarginal != null && pairs.length > 1 ? pairs.filter((p) => Math.abs(p.marginal - maxMarginal) < 1e-9 && p !== exBest) : [];
+const worstDrops = worstGroup.map((p) => p.drop);
+const worstText =
+  worstGroup.length > 0 && maxMarginal != null
+    ? `单价最高的是${spBefore(names(worstGroup.map((p) => p.hi.brandName)))}（${fmtPerGB(maxMarginal)}）：多付 ${cnyRange(worstGroup.map((p) => p.dPrice))}，多得 ${gbRange(worstGroup.map((p) => p.dGB))}，整体每 GB 成本只降 ${fmtPct(minOf(worstDrops))}${minOf(worstDrops) === maxOf(worstDrops) ? '' : ` 到 ${fmtPct(maxOf(worstDrops))}`}。`
+    : '';
+
+// ---------- 预付：档内流量上限被推高 ----------
+const maxMonthlyGB = maxOf(nums(monthly.map((o) => o.monthlyGB)));
+const bigPrepaid = prepaid.filter((o) => o.monthlyGB != null && o.monthlyGB > maxMonthlyGB);
+const bigPrepaidPlans = [...new Set(bigPrepaid.map(planLabel))];
+const bestPrepaid = prepaid[0] ?? null;
+
+// ---------- 各品牌在本档的最低每 GB 成本（月付、预付各取一条） ----------
+interface BrandBest { id: string; m: OfferRow | null; p: OfferRow | null; best: OfferRow }
+const brandBest = brandIds
+  .map((id): BrandBest | null => {
+    const os = list.filter((o) => o.brandId === id && o.perGB != null);
+    const m: OfferRow | null = os.filter((o) => o.cycle === 'monthly').sort(byPerGB)[0] ?? null;
+    const p: OfferRow | null = os.filter((o) => o.cycle !== 'monthly').sort(byPerGB)[0] ?? null;
+    const best: OfferRow | null = [m, p].filter((o): o is OfferRow => o != null).sort(byPerGB)[0] ?? null;
+    return best ? { id, m, p, best } : null;
+  })
+  .filter((r): r is BrandBest => r != null)
+  .sort((a, b) => byPerGB(a.best, b.best));
+const noPrepaidRows = brandBest.filter((r) => r.p == null);
+const noPrepaidBrands = noPrepaidRows.map((r) => r.best.brandName);
+// 这些品牌是否在全部常规周期套餐里都只有月付价（成立才写“资料里只列了月付价”）
+const noPrepaidMonthlyOnly = noPrepaidRows.length > 0 && noPrepaidRows.every((r) => !regularOffers.some((o) => o.brandId === r.id && o.type === 'cycle' && o.cycle !== 'monthly'));
+const prepaidBestAnnual = brandBest.filter((r) => r.p != null && r.p.cycle === 'annual').length;
+const prepaidBestCount = brandBest.filter((r) => r.p != null).length;
+// 有月付也有预付的品牌里，预付一列的单价是否都不高于月付一列（成立才写进正文）
+const bothCols = brandBest.filter((r) => r.m != null && r.p != null);
+const prepaidNotHigher = bothCols.length > 0 && bothCols.every((r) => (r.p?.perGB ?? Infinity) <= (r.m?.perGB ?? -Infinity));
+
+// ---------- 流量折算成使用时长（每小时流量取自 USAGE_RATES；会议时长为示例假设） ----------
+const DAYS = 30;
+const v1080 = USAGE_RATES.find((r) => r.key === 'v1080') ?? null;
+const meeting = USAGE_RATES.find((r) => r.key === 'meeting') ?? null;
+const perDay = (gb: number) => (v1080 ? round(gb / v1080.gbPerHour / DAYS, 1) : null);
+const MEETING_HOURS = 3;
+const WORK_DAYS = 22;
+const meetingGB = estimateMonthlyGB({ meeting: MEETING_HOURS }, 0, WORK_DAYS);
+
+// ---------- 页内导航（本页在手机上较长） ----------
+const TOC = [
+  { id: 'monthly', label: '可直接月付' },
+  { id: 'prepaid', label: '需预付长周期' },
+  { id: 'tier-compare', label: '入门档与进阶档' },
+  { id: 'brand-best', label: '各品牌最低单价' },
+  { id: 'who', label: '周期与适合人群' },
+];
+---
+<Base path="/budget/20-50/">
+  <p slot="lead">
+    折合月费在 {band.min} 元到不足 {band.max} 元之间的常规报价共 {list.length} 条，来自 {brandIds.length} 家品牌：可直接月付 {monthly.length} 条（月付 {cnyRange(monthlyPrices)}），需预付 {prepaid.length} 条，每月流量 {gbRange(gbs)}。{entryHere} 家品牌月付金额最低的一档，以及 {advT.brands} 家品牌 {advName}的进阶档月付都落在这里，本页比较这两组，说明多付的钱换来了什么。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="chips">
+      {TOC.map((t) => <li><a href={`${band.url}#${t.id}`} class="chip inline-flex min-h-[44px] items-center no-underline hover:no-underline">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="可直接月付的套餐" id="monthly" desc={`按每月流量分成两组列出：不足 ${fmtGB(SPLIT_GB)} 的入门档，和 ${fmtGB(SPLIT_GB)} 及以上的进阶档。`}>
+    <h3 class="mb-3">入门档月付（{entryT.n} 条，每月 {gbRange(entryT.gbs)}）</h3>
+    <OfferTable
+      rows={entryM}
+      cols={['brand', 'plan', 'cycle', 'price', 'perMonth', 'traffic', 'perGB']}
+      caption={`按每 GB 成本从低到高排序，相同时按实付金额、品牌名称 · 共 ${entryM.length} 条，全部列出 · 数据日期 ${DATA_DATE}`}
+    />
+    <h3 class="mb-3 mt-8">{advName}月付（{advT.n} 条，每月 {gbRange(advT.gbs)}）</h3>
+    <OfferTable
+      rows={advM}
+      cols={['brand', 'plan', 'cycle', 'price', 'perMonth', 'traffic', 'perGB']}
+      caption={`按每 GB 成本从低到高排序，相同时按实付金额、品牌名称 · 共 ${advM.length} 条，全部列出 · 数据日期 ${DATA_DATE}`}
+    />
+    <div class="prose mt-6">
+      <p>
+        {monthlyBrands} 家品牌在本档有月付报价{widestCoverage && '，是四个预算档里月付覆盖品牌最多的一档'}：{otherCoverage.map((b) => `“${b.label}”${b.n > 0 ? `是 ${b.brands} 家` : '没有月付'}`).join('，')}。各品牌月付金额最低的一档，有 {entryHere} 家落在这里。也就是说，想按月付、又不想被品牌选择限制，预算大致要到这个价位。全部月付报价不分预算档的清单，见 <a href="/plans/monthly/">月付套餐研究</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="需预付长周期的套餐" id="prepaid" desc="折合月费落在本档，但下单时要一次付清整期费用。">
+    <OfferTable
+      rows={prepaid}
+      limit={PREPAID_LIMIT}
+      cols={['brand', 'plan', 'cycle', 'price', 'perMonth', 'traffic', 'perGB']}
+      caption={`按每 GB 成本从低到高排序，相同时按实付金额、品牌名称 · 共 ${prepaid.length} 条${prepaid.length > PREPAID_LIMIT ? `，表中列出前 ${PREPAID_LIMIT} 条` : '，全部列出'} · 数据日期 ${DATA_DATE}`}
+    />
+    {prepaid.length > 0 && (
+      <div class="prose mt-6">
+        <p>
+          预付报价一次实付 {cnyRange(prepaidPrices)}{prepaid.length > PREPAID_LIMIT && `，这里只列每 GB 成本最低的 ${PREPAID_LIMIT} 条，其余可在各品牌资料页或预算匹配工具里查到`}。{bigPrepaid.length > 0 && `预付还改变了档内能买到的流量：月付最多买到每月 ${fmtGB(maxMonthlyGB)}，而${spBefore(names(bigPrepaidPlans))}的长周期报价把每月 ${gbRange(nums(bigPrepaid.map((o) => o.monthlyGB)))} 的档位也拉进了本档，代价是一次付 ${cnyRange(bigPrepaid.map((o) => o.price))}。`}{bestPrepaid && `表中排在最前的是${spBefore(planLabel(bestPrepaid))}${bestPrepaid.cycleLabel}，一次实付 ${fmtCNY(bestPrepaid.price)}、单价 ${fmtPerGB(bestPrepaid.perGB)}；这个单价以用满整期、流量基本用完为前提。`}
+        </p>
+      </div>
+    )}
+  </Section>
+
+  <Section title={`入门档与 ${advName}：多付的钱换来什么`} id="tier-compare">
+    <table class="dtable">
+      <caption>本档月付报价的两组对比 · 分组口径：每月流量是否达到 {fmtGB(SPLIT_GB)} · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">分组</th>
+          <th scope="col" class="n">月付报价</th>
+          <th scope="col" class="n">品牌数</th>
+          <th scope="col" class="n">月付金额（中位数）</th>
+          <th scope="col" class="n">每月流量</th>
+          <th scope="col" class="n">每GB成本（中位数）</th>
+        </tr>
+      </thead>
+      <tbody>
+        {tiers.map((t) => (
+          <tr>
+            <td class="lead" data-label="分组">{t.label}</td>
+            <td class="n" data-label="月付报价">{t.n} 条</td>
+            <td class="n" data-label="品牌数">{t.brands} 家</td>
+            <td class="n" data-label="月付金额（中位数）">{cnyRange(t.prices)}（{fmtCNY(t.medPrice)}）</td>
+            <td class="n" data-label="每月流量">{gbRange(t.gbs)}</td>
+            <td class="n" data-label="每GB成本（中位数）">{perGBRange(t.perGBs)}（{fmtPerGB(t.medPerGB)}）</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        两组的月付金额中位数相差 {fmtCNY(advT.medPrice - entryT.medPrice)}，入门档里出现次数最多的额度是 {fmtGB(entryT.mode.value)}（{entryT.mode.count} 条），进阶档是 {fmtGB(advT.mode.value)}（{advT.mode.count} 条）。组间的比较容易受品牌构成影响，更直接的办法是看同一个品牌内部：{pairs.length} 家品牌的入门档和进阶档月付都在本档，下表逐家列出升档的差额。
+      </p>
+    </div>
+    <table class="dtable mt-4">
+      <caption>同品牌从入门档升到进阶档的差额（两档月付均在本档） · 按新增流量的单价从低到高排序 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr>
+          <th scope="col">品牌</th>
+          <th scope="col">入门档</th>
+          <th scope="col">进阶档</th>
+          <th scope="col" class="n">每月多付</th>
+          <th scope="col" class="n">多得流量</th>
+          <th scope="col" class="n">新增流量单价</th>
+          <th scope="col" class="n">每GB成本变化</th>
+        </tr>
+      </thead>
+      <tbody>
+        {pairs.map((p) => (
+          <tr data-brand={p.lo.brandId}>
+            <td class="lead" data-label="品牌"><a href={p.lo.brandUrl} class="md:inline-block md:min-w-[5.5em]">{p.lo.brandName}</a></td>
+            <td class="small" data-label="入门档"><span class="min-w-0 text-left">{p.lo.planName}，{fmtGB(p.loGB)}，月付 {fmtCNY(p.lo.price)}</span></td>
+            <td class="small" data-label="进阶档"><span class="min-w-0 text-left">{p.hi.planName}，{fmtGB(p.hiGB)}，月付 {fmtCNY(p.hi.price)}</span></td>
+            <td class="n" data-label="每月多付"><span class="price">{fmtCNY(p.dPrice)}</span></td>
+            <td class="n" data-label="多得流量">{fmtGB(p.dGB)}</td>
+            <td class="n" data-label="新增流量单价">{fmtPerGB(p.marginal)}</td>
+            <td class="n" data-label="每GB成本变化">{fmtPerGB(p.lo.perGB)} → {fmtPerGB(p.hi.perGB)}（降 {fmtPct(p.drop)}）</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      {pairs.length > 0 && (
+        <p>
+          从入门档升到进阶档，每月多付 {cnyRange(pairs.map((p) => p.dPrice))}，多得 {gbRange(pairs.map((p) => p.dGB))} 流量。新增这部分流量的单价在 {perGBRange(pairs.map((p) => p.marginal))} 之间，整体每 GB 成本下降 {fmtPct(minOf(pairs.map((p) => p.drop)))} 到 {fmtPct(maxOf(pairs.map((p) => p.drop)))}。{exBest && `新增流量单价最低的是${spBefore(planLabel(exBest.hi))}：比同品牌「${exBest.lo.planName}」每月多付 ${fmtCNY(exBest.dPrice)}，流量从 ${fmtGB(exBest.loGB)} 增加到 ${fmtGB(exBest.hiGB)}。`}{worstText}{noPairBrands > 0 && `其余 ${noPairBrands} 家品牌在本档只有其中一组的月付，没有同档内的升档可比。`}
+        </p>
+      )}
+      <h3>什么时候不必升档</h3>
+      {exBest && exBestAtLow != null && (
+        <p>
+          多付的钱买到的是流量额度，用不到就没有换来任何东西。仍以{spAfter(spBefore(exBest.lo.brandName))}为例：每月用量不超过 {fmtGB(exBest.loGB)} 时，入门档已经够用；这时买进阶档，即使用满 {fmtGB(exBest.loGB)}，实际每 GB 成本也要 {fmtPerGB(exBestAtLow)}，反而高于入门档的 {fmtPerGB(exBest.lo.perGB)}。用量超过约 {fmtGB(Math.round(exBest.threshold))}（进阶档额度的 {fmtPct(exBest.threshold / exBest.hiGB)}）之后，进阶档的实际单价才低于入门档用满时的水平；介于两者之间，升档买到的是余量，不是更低的单价。
+        </p>
+      )}
+      <p>
+        使用率怎样改变不同档位之间的比较，见 <a href="/articles/traffic-utilization-and-value/">流量使用率与性价比</a>。两档之间除了流量是否还有线路、设备数或可选周期的差别，各品牌并不一样，按档位的说明在 <a href="/plans/">套餐比较</a> 页。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="各品牌在本档的最低每 GB 成本" id="brand-best" desc="只看折合月费落在本档的报价，每家品牌在月付和预付里各取每 GB 成本最低的一条。">
+    <table class="dtable">
+      <caption>各品牌本档内每 GB 成本最低的报价 · 按品牌在本档的最低每 GB 成本从低到高排序 · 数据日期 {DATA_DATE} · 排序与编辑推荐顺序无关</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col">月付里每GB成本最低</th><th scope="col">预付里每GB成本最低</th></tr>
+      </thead>
+      <tbody>
+        {brandBest.map((r) => (
+          <tr data-brand={r.id}>
+            <td class="lead" data-label="品牌"><a href={r.best.brandUrl} class="md:inline-block md:min-w-[5.5em]">{r.best.brandName}</a></td>
+            <td class="small max-md:block max-md:text-left" data-label="月付里每GB成本最低">
+              <div class="min-w-0 max-md:mt-0.5">
+                {r.m ? (
+                  <><span class="price">{fmtPerGB(r.m.perGB)}</span>：{r.m.planName}，{fmtGB(r.m.monthlyGB)}/月，月付 {fmtCNY(r.m.price)}</>
+                ) : (
+                  <span class="muted">本档没有月付报价</span>
+                )}
+              </div>
+            </td>
+            <td class="small max-md:block max-md:text-left" data-label="预付里每GB成本最低">
+              <div class="min-w-0 max-md:mt-0.5">
+                {r.p ? (
+                  <><span class="price">{fmtPerGB(r.p.perGB)}</span>：{r.p.planName}，{fmtGB(r.p.monthlyGB)}/月，{r.p.cycleLabel}一次实付 {fmtCNY(r.p.price)}（折合 {fmtCNY(r.p.perMonth, 2)}/月）</>
+                ) : (
+                  <span class="muted">本档没有预付报价</span>
+                )}
+              </div>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {prepaidNotHigher && `月付和预付两栏放在一起看，${bothCols.length} 家两栏都有报价的品牌，预付一栏的单价都不高于月付一栏；差距来自长周期折扣，有时也来自预付后才落入本档的更大档位。`}{prepaidBestCount > 0 && `${prepaidBestCount} 家有预付报价的品牌里，单价最低的那条有 ${prepaidBestAnnual} 家是年付。`}{noPrepaidBrands.length > 0 && `${noPrepaidBrands.length === brandBest.length ? '所有品牌' : spAfter(names(noPrepaidBrands))}在本档没有预付报价${noPrepaidMonthlyOnly ? '：资料里它们的周期套餐只列出了月付价格，是否提供长周期及具体金额，以品牌结算页为准' : ''}。`}这张表只在本档之内取值，某个品牌更低的单价可能出现在更高的预算档里；每 GB 成本的算法和适用前提见 <a href="/articles/cost-per-gb-calculation/">每 GB 成本怎么算</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="周期怎么选，适合谁" id="who">
+    <div class="prose">
+      <p>
+        本档 {list.length} 条报价按周期分：{cycleCounts.map((c) => `${c.label} ${c.n} 条`).join('、')}{packCount > 0 && `；一次性购买的不限时流量包没有周期，不在这 ${list.length} 条之内`}。还在试用、用量没有摸清的阶段，按月付更合适，多付的部分可以看作保留选择权的成本；同一档位连续用了几个月、确定还会用下去，再比较季付和年付。
+      </p>
+      <ul>
+        <li><strong>常看视频的人。</strong>{v1080 && perDay(advT.mode.value) != null && perDay(entryT.mode.value) != null && `按 ${v1080.label}每小时 ${v1080.gbPerHour} GB 计，${fmtGB(entryT.mode.value)} 相当于平均每天 ${perDay(entryT.mode.value)} 小时，${fmtGB(advT.mode.value)} 相当于每天 ${perDay(advT.mode.value)} 小时。`}看得多、清晰度高，进阶档更合适；不同清晰度的用量估算见 <a href="/users/video/">影音用户指南</a>。</li>
+        <li><strong>以办公为主的人。</strong>{meeting && `视频会议按每小时 ${meeting.gbPerHour} GB 计，每个工作日 ${MEETING_HOURS} 小时、一个月 ${WORK_DAYS} 个工作日约 ${fmtGB(meetingGB)}，`}加上文档、邮件和 AI 工具，入门档的额度通常够用。办公更看重白天时段的连通情况和长期费用，见 <a href="/users/work/">办公用户指南</a>。</li>
+        <li><strong>多台设备共用的人。</strong>按所有设备合计的用量选档，而不是按一个人估算。</li>
+      </ul>
+      <p>
+        {lowerBand && <>预算更紧，可以看“<a href={lowerBand.url}>{lowerBand.label}</a>”{lowerCov && `：那里只有 ${lowerCov.brands} 家品牌、${lowerCov.n} 条报价可以月付，其余要靠预付`}。</>}{upperBand && <>用量更大，再看“<a href={upperBand.url}>{upperBand.label}</a>”，那一页讨论大流量档要用掉多少才划算。</>}想按自己的预算和流量下限重新筛选，可以用 <a href="/budget/#budget-finder">预算规划页的匹配工具</a>。
+      </p>
+    </div>
+  </Section>
+</Base>

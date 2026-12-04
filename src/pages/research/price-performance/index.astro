@@ -1,0 +1,395 @@
+---
+// /research/price-performance/ 价格与网络表现：把各品牌的价格（入门月付、主流档每 GB 成本）与现有的延迟面板、
+// 站长单节点测速逐一对照，说明小样本、条件不一致时能下什么判断、不能下什么判断。不计算相关系数（理由见正文）。
+// 候选文章第 43 篇的结论并入本页（见 seo-source.mjs 的 CANNIBALIZATION_RULES）。
+import Base from '../../../layouts/Base.astro';
+import Section from '../../../components/Section.astro';
+import { brands, benchmarks, plansOf, scoreOf, getBrand, benchmarkKind, DATA_DATE, type Benchmark, type Brand } from '../../../lib/data.ts';
+import { fmtCNY, fmtPerGB, fmtPct, round } from '../../../lib/pricing.ts';
+import { WEIGHTS, MAINSTREAM_GB } from '../../../lib/score.ts';
+
+type Panel = Benchmark & { summary: NonNullable<Benchmark['summary']> };
+type SingleTest = Benchmark & { speed: NonNullable<Benchmark['speed']> };
+const names = (xs: string[]) => xs.join('、');
+const isNum = (v: number | null | undefined): v is number => v != null && !Number.isNaN(v);
+const isStr = (v: string | null | undefined): v is string => v != null && v.trim() !== '';
+const minOf = (xs: number[]) => Math.min(...xs);
+const maxOf = (xs: number[]) => Math.max(...xs);
+const median = (xs: number[]) => {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+const dateOf = (t: Benchmark) => (t.testDate ? (t.testDateEnd ? `${t.testDate} 至 ${t.testDateEnd} 之间` : t.testDate) : (t.testDateNote ?? '日期未注明'));
+const serverOf = (t: Benchmark) => /测速服务器\s*(.+)$/.exec(t.testTool ?? '')?.[1]?.trim() ?? null;
+const minutesOf = (t: Benchmark) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(t.testTime ?? '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+const fmtGap = (min: number) => (min >= 60 ? `${Math.floor(min / 60)} 小时${min % 60 ? ` ${min % 60} 分钟` : ''}` : `${min} 分钟`);
+
+// 本页的口径与判断阈值（方法约定，不是测得的数据）
+// “主流档”取月流量最接近 MAINSTREAM_GB 的月付档，与评分中单位成本一项的取档基准一致（常量来自 score.ts）
+const MIN_DAYS = 3; // 网络稳定性出分所要求的最少测试天数（见 /methodology/）
+const ENTRY_LIKE_MS = 20; // 新加坡节点最低读数低于此值，视为更像只测到线路入口（理由见 /reviews/latency/）
+const WIDE_RATIO = 1.5; // 同价品牌的平均延迟读数，最高达到最低的 1.5 倍即视为“相差很大”
+const NEAR_GAP = 3; // 关键词分组的入门月付中位数与全体相差不超过 ¥3，视为“接近”
+
+// ---------- 价格一侧：与评分使用同一组输入 ----------
+const priceOf = (brandId: string) => {
+  const s = scoreOf(brandId).inputs;
+  return { entry: s.entryMonthly, entryPlan: s.entryPlan, ms: s.mainstreamPerGB, msPlan: s.mainstreamPlan };
+};
+const pricedBrands = brands.filter((b) => scoreOf(b.id).inputs.entryMonthly != null);
+const allEntries = pricedBrands.map((b) => scoreOf(b.id).inputs.entryMonthly).filter(isNum);
+const allMedian = median(allEntries);
+
+// ---------- 实测一侧：只用站长一方的记录 ----------
+const panels = benchmarks.filter((t): t is Panel => t.kind === 'latency-panel' && !t.pending && t.summary != null);
+const pendingPanels = benchmarks.filter((t) => t.kind === 'latency-panel' && t.pending);
+const singles = benchmarks.filter((t): t is SingleTest => t.kind === 'speedtest' && !t.pending && t.speed != null);
+const multiSpeeds = benchmarks.filter((t) => !t.pending && benchmarkKind(t) === 'regional-speed');
+const brandSpeeds = benchmarks.filter((t) => t.kind === 'brand-speed' && !t.pending);
+if (panels.length === 0 || singles.length === 0) throw new Error('/research/price-performance/: 缺少延迟面板或单节点测速');
+const bsDates = [...new Set(brandSpeeds.map((t) => t.testDate).filter(isStr))].sort();
+const bsLines = [...new Set(brandSpeeds.map((t) => t.testLine).filter(isStr))];
+const panelBrands = new Set(panels.map((t) => t.brandId));
+const singleBrands = new Set(singles.map((t) => t.brandId));
+const studyBrands = new Set([...panelBrands, ...singleBrands]);
+const bothBrands = brands.filter((b) => panelBrands.has(b.id) && singleBrands.has(b.id));
+const outside = brands.filter((b) => !studyBrands.has(b.id));
+const outsideBrandOnly = outside.filter((b) => brandSpeeds.some((t) => t.brandId === b.id));
+const connRecs = benchmarks.filter((t) => t.kind === 'connectivity' && !t.pending);
+const excludedKinds = [brandSpeeds.length, multiSpeeds.length, connRecs.length].filter((n) => n > 0).length;
+// 记录类型用 data.ts 的全站统一口径：没有单节点读数、只有分地区读数的 speedtest 单独算作“多地区测速”
+const kindOf = benchmarkKind;
+const perBrandKind = new Map<string, number>();
+for (const t of benchmarks.filter((x) => !x.pending)) perBrandKind.set(`${t.brandId}/${kindOf(t)}`, (perBrandKind.get(`${t.brandId}/${kindOf(t)}`) ?? 0) + 1);
+const maxPerBrandKind = maxOf([...perBrandKind.values()]);
+// 列举的最后一个名称以字母或数字结尾时，后面接中文前留一个空格
+const gapAfter = (s: string) => (/[A-Za-z0-9]$/.test(s) ? ' ' : '');
+
+// ---------- 表一：价格 × 延迟面板（按入门月付从低到高，同价按主流档每 GB 成本） ----------
+const latRows = panels
+  .map((t) => ({ t, b: getBrand(t.brandId), ...priceOf(t.brandId) }))
+  .sort((a, b) => (a.entry ?? Infinity) - (b.entry ?? Infinity) || (a.ms ?? Infinity) - (b.ms ?? Infinity) || (a.t.testTime ?? '').localeCompare(b.t.testTime ?? ''));
+const latEntries = latRows.map((r) => r.entry).filter(isNum);
+const latAvgs = latRows.map((r) => r.t.summary.avgMs).filter(isNum);
+const entryLo = minOf(latEntries);
+const entryHi = maxOf(latEntries);
+const avgLo = minOf(latAvgs);
+const avgHi = maxOf(latAvgs);
+const entrySpread = entryHi / entryLo - 1;
+const avgSpread = avgHi / avgLo - 1;
+const panelSources = [...new Set(panels.map((t) => t.sourceType))];
+const slotN = new Set(panels.map((t) => t.testTime)).size;
+const nodeNs = panels.map((t) => t.summary.nodes).filter(isNum);
+
+function samePriceGroups<T extends { entry: number | null }>(xs: T[]): { price: number; items: T[] }[] {
+  const m = new Map<number, T[]>();
+  for (const x of xs) if (x.entry != null) m.set(x.entry, [...(m.get(x.entry) ?? []), x]);
+  return [...m.entries()].filter(([, items]) => items.length >= 2).map(([price, items]) => ({ price, items })).sort((a, b) => a.price - b.price);
+}
+const latGroups = samePriceGroups(latRows)
+  .map((g) => {
+    const avgs = g.items.map((x) => x.t.summary.avgMs).filter(isNum);
+    return { ...g, lo: minOf(avgs), hi: maxOf(avgs) };
+  })
+  .filter((g) => Number.isFinite(g.lo) && Number.isFinite(g.hi) && g.lo > 0);
+const widest = latGroups.length > 0 ? latGroups.reduce((a, g) => (g.hi / g.lo > a.hi / a.lo ? g : a)) : null;
+const latEvidence = widest != null && widest.hi / widest.lo >= WIDE_RATIO;
+const maxGroupGap = latGroups.length > 0 ? maxOf(latGroups.map((g) => g.hi - g.lo)) : null;
+
+// 按主流档每 GB 成本排列时的读数顺序
+const byMs = latRows.filter((r) => r.ms != null && r.t.summary.avgMs != null).sort((a, b) => (a.ms as number) - (b.ms as number));
+const msSeq = byMs.map((r) => r.t.summary.avgMs as number);
+const oneWay = (xs: number[]) => xs.every((x, i) => i === 0 || x >= xs[i - 1]) || xs.every((x, i) => i === 0 || x <= xs[i - 1]);
+const msOneWay = msSeq.length >= 3 && oneWay(msSeq);
+
+// 混杂因素：新加坡节点读数低得像只测到线路入口的面板
+const sgMin = (t: Panel) => t.regions.find((r) => r.region === '新加坡')?.minMs ?? null;
+const entryLike = panels.filter((t) => {
+  const v = sgMin(t);
+  return v != null && v < ENTRY_LIKE_MS;
+});
+const byAvg = panels.filter((t) => t.summary.avgMs != null).sort((a, b) => (a.summary.avgMs as number) - (b.summary.avgMs as number));
+const lowAreEntryLike = entryLike.length > 0 && entryLike.length < byAvg.length && byAvg.slice(0, entryLike.length).every((t) => entryLike.includes(t));
+const otherAvgs = byAvg.filter((t) => !entryLike.includes(t)).map((t) => t.summary.avgMs as number);
+
+// ---------- 表二：价格 × 站长单节点测速 ----------
+const spRows = singles
+  .map((t) => ({ t, b: getBrand(t.brandId), ...priceOf(t.brandId) }))
+  .sort((a, b) => (a.entry ?? Infinity) - (b.entry ?? Infinity) || (a.ms ?? Infinity) - (b.ms ?? Infinity) || (a.t.testTime ?? '').localeCompare(b.t.testTime ?? ''));
+const downSeq = spRows.map((r) => r.t.speed.downloadMbps);
+const rising = (xs: number[]) => xs.every((x, i) => i === 0 || x > xs[i - 1]);
+const spTop = spRows[spRows.length - 1];
+const spTopUnique = spRows.filter((r) => r.entry === spTop.entry).length === 1;
+const spBeaten = spRows.filter((r) => r !== spTop && r.entry != null && spTop.entry != null && r.entry < spTop.entry && r.t.speed.downloadMbps > spTop.t.speed.downloadMbps);
+const spCase: 'rising' | 'prefix' | 'mixed' = rising(downSeq) ? 'rising' : spRows.length >= 3 && rising(downSeq.slice(0, -1)) && spTopUnique && spBeaten.length > 0 ? 'prefix' : 'mixed';
+const spServers = [...new Set(singles.map(serverOf).filter(isStr))];
+const spDays = [...new Set(singles.map((t) => t.testDate).filter(isStr))];
+const spIspN = singles.filter((t) => isStr(t.isp)).length;
+// 连到同一测速服务器的两条记录：条件最接近的一对
+const pair = (() => {
+  for (const s of spServers) {
+    const rs = spRows.filter((r) => serverOf(r.t) === s);
+    if (rs.length >= 2) return { server: s, a: rs[0], b: rs[1] };
+  }
+  return null;
+})();
+const pairGap = (() => {
+  if (!pair || pair.a.t.testDate !== pair.b.t.testDate) return null;
+  const x = minutesOf(pair.a.t);
+  const y = minutesOf(pair.b.t);
+  return x != null && y != null ? Math.abs(x - y) : null;
+})();
+
+// ---------- 表三：线路描述关键词 × 入门月付（只做描述） ----------
+const KEYWORDS = ['IEPL', 'IPLC', 'BGP'];
+const lineDesc = (b: Brand) => [b.network.lineType, ...b.network.lineTypeDetail].filter(isStr).map((s) => s.trim()).join('；');
+const lineRows = KEYWORDS.map((k) => {
+  const bs = pricedBrands.filter((b) => lineDesc(b).includes(k));
+  const es = bs.map((b) => scoreOf(b.id).inputs.entryMonthly).filter(isNum);
+  return { k, n: bs.length, med: es.length > 0 ? median(es) : null, lo: es.length > 0 ? minOf(es) : null, hi: es.length > 0 ? maxOf(es) : null, withPanel: bs.filter((b) => panelBrands.has(b.id)).length };
+}).filter((r) => r.n > 0);
+const multiKw = pricedBrands.filter((b) => KEYWORDS.filter((k) => lineDesc(b).includes(k)).length >= 2);
+const lineMeds = lineRows.map((r) => r.med).filter(isNum);
+const lineGap = lineMeds.length > 0 ? maxOf(lineMeds.map((m) => Math.abs(m - allMedian))) : null;
+// 面板节点名称里的线路字样与品牌资料的线路描述不一致
+const labelMismatch = panels
+  .filter((t) => isStr(t.nodeNote))
+  .map((t) => {
+    const b = getBrand(t.brandId);
+    return { t, b, kws: KEYWORDS.filter((k) => (t.nodeNote ?? '').includes(k) && !lineDesc(b).includes(k)) };
+  })
+  .filter((x) => x.kws.length > 0);
+// 资料写明不同套餐线路不同的品牌（线路描述里出现套餐名称，或分项描述以套餐名称开头）
+const planHeads = (brandId: string) => [...new Set(plansOf(brandId).map((p) => p.name.split(/[（(·\s]/)[0]).filter((h) => h.length >= 2))];
+const tierLine = brands.filter((b) => {
+  const hs = planHeads(b.id);
+  const detailHeads = b.network.lineTypeDetail.map((d) => d.split(/[：:]/)[0].trim()).filter((h) => h.length >= 2);
+  return hs.some((h) => (b.network.lineType ?? '').includes(h)) || detailHeads.some((d) => hs.some((h) => h.startsWith(d)));
+});
+const tierLineWithPanel = tierLine.filter((b) => panelBrands.has(b.id));
+const planNamed = (t: Benchmark) => {
+  const text = `${t.source ?? ''}${t.headText}${t.lines.join('')}`;
+  return planHeads(t.brandId).some((h) => text.includes(h));
+};
+const tierUnknown = panels.filter((t) => !planNamed(t));
+
+const noProxy = latEvidence || spCase !== 'rising';
+const priceGapSmaller = entrySpread * 2 <= avgSpread; // 价格的相对差距不到读数相对差距的一半
+const lineNear = lineGap != null && lineGap <= NEAR_GAP;
+const stabilityMax = WEIGHTS.find((w) => w.key === 'stability')?.max ?? null;
+const speedMax = WEIGHTS.find((w) => w.key === 'speed')?.max ?? null;
+
+const toc = [
+  { href: '#sample', label: '样本' },
+  { href: '#latency', label: '价格与延迟' },
+  { href: '#speed', label: '价格与测速' },
+  { href: '#line-type', label: '线路描述与价格' },
+  { href: '#findings', label: '能说明与不能说明的' },
+  { href: '#next', label: '结论与下一步' },
+];
+---
+<Base path="/research/price-performance/">
+  <p slot="lead">
+    多花钱是不是就能买到更好的网络？本页用站内已有的样本做一次检验：{pricedBrands.length} 家品牌都有价格资料，有站长一方实测读数的只有 {studyBrands.size} 家，合计 {panels.length} 张延迟面板和 {singles.length} 条单节点测速。样本小、测试条件也不一致，所以本页不计算相关系数，而是把每个点摊开对照，讲清楚这些数据能说明什么、不能说明什么。
+  </p>
+
+  <nav class="wrap mt-6" aria-label="本页内容">
+    <ul class="flex flex-wrap gap-2">
+      {toc.map((t) => <li><a href={t.href} class="btn btn-ghost">{t.label}</a></li>)}
+    </ul>
+  </nav>
+
+  <Section title="研究问题与样本" id="sample" desc={`价格取自品牌资料（数据日期 ${DATA_DATE}），读数取自本站实测档案，两边都只用资料中真实存在的数值。`}>
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{pricedBrands.length}</span><span class="stat-label">有价格资料的品牌（家）</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{panels.length}</span><span class="stat-label">可用的延迟面板（张）</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{singles.length}</span><span class="stat-label">站长单节点测速（条）</span></div>
+      <div class="card card-tight stat min-w-0"><span class="stat-value">{studyBrands.size}</span><span class="stat-label">进入对照的品牌（家）</span></div>
+    </div>
+    <div class="prose mt-6">
+      <p>
+        价格一侧用两个数。<strong>入门月付</strong>是常规周期套餐里最低的月付价，代表开始使用的门槛；<strong>主流档每 GB 成本</strong>是月流量最接近 {MAINSTREAM_GB} GB 那一档的月付价除以月流量，代表常用档位的单价。两者就是 <a href="/methodology/">评估标准</a> 里“套餐价格”和“单位流量成本”两项所用的输入，没有另起口径。
+      </p>
+      <p>
+        读数一侧只用站长一方的记录：{panels.length} 张延迟面板来自 {panelBrands.size} 个品牌、{slotN} 个时段；{singles.length} 条单节点测速来自 {singleBrands.size} 个品牌。两类记录都有的只有 {bothBrands.length} 家（{names(bothBrands.map((b) => b.display))}）。{pendingPanels.length > 0 && `${names(pendingPanels.map((t) => getBrand(t.brandId).display))}的延迟面板尚待补图，没有读数，不进入对照。`}
+      </p>
+      <p>
+        {excludedKinds >= 2 ? '有几类记录没有放进来。' : excludedKinds === 1 ? '有一类记录没有放进来。' : ''}{brandSpeeds.length > 0 && `品牌方提供的 ${brandSpeeds.length} 条测速由卖方自己提供，${bsDates.length > 1 ? `分散在 ${bsDates[0]} 至 ${bsDates[bsDates.length - 1]} 之间的 ${bsDates.length} 个日期，` : ''}${bsLines.length === 1 ? `都在“${bsLines[0]}”上测得` : '在高带宽测试线路上测得'}，读数更多体现节点一侧能跑到多快，和价格放在一起，容易拼出并不存在的关系。`}{multiSpeeds.length > 0 && <>另有 {multiSpeeds.length} 条多地区测速一次测了多个节点，没有单一的下载读数，也不进入下面“价格与站长单节点测速”的对照，读法见 <a href="/reviews/speed/#regional">网络速度实测</a>。</>}{connRecs.length > 0 && `还有 ${connRecs.length} 条连通性检测（${names([...new Set(connRecs.map((t) => t.sourceType))])}）只记录当次哪些服务能连上，没有可以对照的延迟或速度读数。`}其余 {outside.length} 家品牌没有站长一方的读数{outsideBrandOnly.length > 0 && `（其中 ${outsideBrandOnly.length} 家只有品牌方测速）`}，本页的任何观察都不能推广到它们身上。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="价格与延迟面板" id="latency" desc={`${panelBrands.size === panels.length ? '每个品牌一张面板' : '每行一张面板'}，按入门月付从低到高排列；入门月付相同的，按主流档每 GB 成本排列。`}>
+    <div class="callout callout-warn mb-4" role="note">
+      <p>
+        <strong>表中的延迟读数不能用来排名。</strong>{panels.length} 张面板{slotN === panels.length ? `各取自不同的时段（共 ${slotN} 个）` : `取自 ${slotN} 个时段`}，节点数量从 {minOf(nodeNs)} 到 {maxOf(nodeNs)} 个不等。本表按价格排列，只为观察价格变化时读数是否跟着变化，行的顺序不代表名次。
+      </p>
+    </div>
+    <table class="dtable">
+      <caption>入门月付、主流档每 GB 成本与延迟面板汇总 · 读数来源类型：{names(panelSources)} · 平均延迟为资料所列数值 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col" class="n">入门月付</th><th scope="col" class="n">主流档每 GB</th><th scope="col">面板时段与日期</th><th scope="col" class="n">节点与响应率</th><th scope="col" class="n">平均延迟</th></tr>
+      </thead>
+      <tbody>
+        {latRows.map((r) => (
+          <tr data-brand={r.b.id}>
+            <td class="lead" data-label="品牌"><a href={r.b.url}>{r.b.display}</a></td>
+            <td class="n" data-label="入门月付"><span><span class="price">{fmtCNY(r.entry)}</span><span class="xs muted block whitespace-normal">{r.entryPlan ?? '—'}</span></span></td>
+            <td class="n" data-label="主流档每 GB"><span>{fmtPerGB(r.ms)}<span class="xs muted block whitespace-normal">{r.msPlan ?? '—'}</span></span></td>
+            <td data-label="面板时段与日期"><span><span class="num">{r.t.testTime ?? '时段未注明'}</span><span class="xs muted block">{dateOf(r.t)}</span></span></td>
+            <td class="n" data-label="节点与响应率">{r.t.summary.nodes ?? '—'} 个 · {r.t.summary.responseRate != null ? `${r.t.summary.responseRate}%` : '—'}</td>
+            <td class="n" data-label="平均延迟"><a href={`/reviews/latency/#${r.t.testId}`}>{r.t.summary.avgMs != null ? `${r.t.summary.avgMs} ms` : '—'}</a></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        这 {latRows.length} 个品牌的入门月付在 {fmtCNY(entryLo)}–{fmtCNY(entryHi)} 之间，最贵的比最便宜的高 {fmtPct(entrySpread)}；平均延迟读数从 {avgLo} ms 到 {avgHi} ms，最高的比最低的高 {fmtPct(avgSpread)}。{priceGapSmaller && '价格只差一小截，读数的差距却大得多。'}
+      </p>
+      {latGroups.length > 0 && (
+        <p>
+          更直接的对照是入门月付完全相同的几组：{latGroups.map((g, i) => `${i > 0 ? '；' : ''}同为 ${fmtCNY(g.price)} 的${names(g.items.map((x) => `${x.b.display}（${x.t.testTime ?? '时段未注明'}，${x.t.summary.avgMs ?? '—'} ms）`))}`).join('')}。{latEvidence && widest && `同样的入门价，平均延迟读数最高可以是最低的 ${round(widest.hi / widest.lo, 1)} 倍。单看这批样本，知道一个品牌的入门价，并不能帮你猜出它的延迟读数。`}
+        </p>
+      )}
+      {msSeq.length >= 3 && (
+        <p>
+          换成主流档每 GB 成本从低到高排，平均延迟读数依次是 {msSeq.join('、')} ms，{msOneWay ? '恰好呈单向变化；但只有这几个点、条件又不一致，这样的顺序很容易被下一条记录打破' : '忽高忽低，没有形成单向的变化'}。
+        </p>
+      )}
+      {lowAreEntryLike ? (
+        <p>
+          读数的高低也不能算到价格或品牌头上。平均读数最低的 {entryLike.length} 张面板（{names(byAvg.slice(0, entryLike.length).map((t) => `${getBrand(t.brandId).display} ${t.summary.avgMs} ms`))}），恰好也是新加坡节点最低读数不到 {ENTRY_LIKE_MS} ms 的面板（{names(byAvg.slice(0, entryLike.length).map((t) => `${getBrand(t.brandId).display} ${sgMin(t)} ms`))}）。从境内连到新加坡，正常的往返延迟低不到这个程度，这类读数更像只测到了线路入口，分析见 <a href="/reviews/latency/#what-it-measures">节点延迟实测</a>。把它们放到一边，其余 {otherAvgs.length} 张面板的平均读数在 {minOf(otherAvgs)}–{maxOf(otherAvgs)} ms 之间，只差 {round(maxOf(otherAvgs) - minOf(otherAvgs), 1)} ms，这点差距已经和测试时段、节点构成的不同分不开，见 <a href="/reviews/peak-hours/#not-a-curve">分时段实测</a>。
+        </p>
+      ) : (
+        <p>
+          读数的高低也不能直接算到价格或品牌头上：各面板的测试时段不同，节点数量从 {minOf(nodeNs)} 到 {maxOf(nodeNs)} 个不等，部分面板的近距离节点读数低得更像只测到了线路入口，分析见 <a href="/reviews/latency/#what-it-measures">节点延迟实测</a> 与 <a href="/reviews/peak-hours/#not-a-curve">分时段实测</a>。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="价格与站长单节点测速" id="speed" desc="每条记录只测一个节点，按入门月付从低到高排列。">
+    <table class="dtable">
+      <caption>入门月付、主流档每 GB 成本与单节点测速读数 · 来源类型：{names([...new Set(singles.map((t) => t.sourceType))])} · {spServers.length === singles.length ? '节点与测速服务器各不相同' : '测的节点各不相同，测速服务器也不全相同'}，读数不可排名 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">品牌</th><th scope="col" class="n">入门月付</th><th scope="col" class="n">主流档每 GB</th><th scope="col">测试时间、节点与服务器</th><th scope="col" class="n">下载</th><th scope="col" class="n">上传</th></tr>
+      </thead>
+      <tbody>
+        {spRows.map((r) => (
+          <tr data-brand={r.b.id}>
+            <td class="lead" data-label="品牌"><a href={r.b.url}>{r.b.display}</a></td>
+            <td class="n" data-label="入门月付"><span class="price">{fmtCNY(r.entry)}</span></td>
+            <td class="n" data-label="主流档每 GB">{fmtPerGB(r.ms)}</td>
+            <td data-label="测试时间、节点与服务器"><span><span class="num">{dateOf(r.t)} {r.t.testTime ?? ''}</span><span class="xs muted block">{r.t.nodeName ?? '节点未注明'}{serverOf(r.t) && ` · 服务器 ${serverOf(r.t)}`}</span></span></td>
+            <td class="n" data-label="下载"><a href={`/reviews/speed/#${r.t.testId}`}>{r.t.speed.downloadMbps} Mbps</a></td>
+            <td class="n" data-label="上传">{r.t.speed.uploadMbps} Mbps</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {spCase === 'rising' && `按入门月付排列后，下载读数恰好一路走高。但这只是 ${spRows.length} 个点，每条记录测的节点、连到的测速服务器都不同，这样的顺序说明不了价格和速度的关系。`}{spCase === 'prefix' && `按入门月付排列后，前 ${spRows.length - 1} 条的下载读数恰好一路走高，很容易让人得出“越贵越快”的印象；但入门月付最高的${spTop.b.display}（${fmtCNY(spTop.entry)}），下载读数是 ${spTop.t.speed.downloadMbps} Mbps，低于入门价比它低的${names(spBeaten.map((r) => r.b.display))}。`}{spCase === 'mixed' && '按入门月付排列后，下载读数时高时低，并没有随价格一路走高。'}只有 {spRows.length} 个点的时候，多一条或少一条记录，表面上的顺序就可能完全改变，这是小样本最容易误导人的地方。
+      </p>
+      <p>
+        测试条件也对不齐。这 {singles.length} 条记录{spDays.length === 1 ? `虽然都在 ${spDays[0]} 测得，` : '测于不同日期，'}测的却是各家各自的节点，测速服务器标注为 {names(spServers)}{spIspN === 0 && '，所用宽带的运营商都没有注明'}。下载读数里混着节点地区、服务器远近和测试时刻的影响，很难从中分离出属于“价格”的那一部分。{pair && `条件最接近的一对，是同样连到 ${pair.server} 测速服务器的${pair.a.b.display}与${pair.b.b.display}：入门月付分别是 ${fmtCNY(pair.a.entry)} 和 ${fmtCNY(pair.b.entry)}，下载读数分别是 ${pair.a.t.speed.downloadMbps} Mbps 和 ${pair.b.t.speed.downloadMbps} Mbps。不过${pairGap != null ? `两次测试相隔 ${fmtGap(pairGap)}，` : ''}测的仍是两家各自的节点，这组对照只能说明那两次的读数，不能用来判断两家网络的高低。`}各条记录的完整数值与读法见 <a href="/reviews/speed/">网络速度实测</a>。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="线路描述与价格" id="line-type" desc="按品牌资料的线路描述里是否出现某个关键词分组，只做描述统计，不代表线路经过核验。">
+    <table class="dtable">
+      <caption>线路描述含有各关键词的品牌数与入门月付 · 一个品牌可同时属于多组 · 数据日期 {DATA_DATE}</caption>
+      <thead>
+        <tr><th scope="col">线路描述含有</th><th scope="col" class="n">品牌数</th><th scope="col" class="n">入门月付中位数</th><th scope="col" class="n">入门月付范围</th><th scope="col" class="n">其中有延迟面板</th></tr>
+      </thead>
+      <tbody>
+        {lineRows.map((r) => (
+          <tr>
+            <td class="lead" data-label="线路描述含有">{r.k}</td>
+            <td class="n" data-label="品牌数">{r.n} 家</td>
+            <td class="n" data-label="入门月付中位数">{fmtCNY(r.med)}</td>
+            <td class="n" data-label="入门月付范围">{fmtCNY(r.lo)}–{fmtCNY(r.hi)}</td>
+            <td class="n" data-label="其中有延迟面板">{r.withPanel} 家</td>
+          </tr>
+        ))}
+        <tr>
+          <td class="lead" data-label="线路描述含有">全部品牌（参照）</td>
+          <td class="n" data-label="品牌数">{pricedBrands.length} 家</td>
+          <td class="n" data-label="入门月付中位数">{fmtCNY(allMedian)}</td>
+          <td class="n" data-label="入门月付范围">{fmtCNY(minOf(allEntries))}–{fmtCNY(maxOf(allEntries))}</td>
+          <td class="n" data-label="其中有延迟面板">{panelBrands.size} 家</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="prose mt-6">
+      <p>
+        {lineGap != null && `各组入门月付的中位数与全部品牌的 ${fmtCNY(allMedian)} 相差不超过 ${fmtCNY(lineGap)}。`}这张表并不适合用来推论“某种线路更贵或更便宜”：{multiKw.length} 家品牌的线路描述同时出现两个或以上的关键词，各组之间大量重叠；关键词又写在品牌一级的描述里，入门档实际走的未必就是描述中的那一种。
+      </p>
+      {labelMismatch.length > 0 && (
+        <p>
+          线路名称本身也只是标签。{labelMismatch.map((x) => `${x.b.display}的品牌资料写的是“${lineDesc(x.b)}”，它延迟面板里的节点名称却带有 ${x.kws.join('、')} 字样，资料整理方也注明“${(x.t.nodeNote ?? '').split('；')[0]}”`).join('；')}。名称说明不了线路的实际质量，本站也没有能力逐条核验。
+        </p>
+      )}
+      {tierLineWithPanel.length > 0 && tierUnknown.length > 0 && (
+        <p>
+          还有一个容易被忽略的变量：档位。{tierLineWithPanel.map((b) => `${b.display}的资料写着“${lineDesc(b)}”`).join('；')}，可是{tierUnknown.length === panels.length ? ` ${panels.length} 张延迟面板都` : `有 ${tierUnknown.length} 张延迟面板`}没有注明测的是哪一档套餐。同一家的不同档位本身就可能读数不同，拿品牌的入门价去对照一张不知档位的面板，本来就对不上号。
+        </p>
+      )}
+    </div>
+  </Section>
+
+  <Section title="现有数据能说明什么、不能说明什么" id="findings">
+    <div class="grid gap-4 md:grid-cols-2">
+      <div class="card min-w-0">
+        <h3 class="mb-2">可以说的</h3>
+        <ul class="small list-disc space-y-2 pl-5">
+          {latGroups.length > 0 && maxGroupGap != null && (
+            <li>{latEvidence ? `入门月付相同的品牌，平均延迟读数可以相差很大，同价组内最多相差 ${round(maxGroupGap, 1)} ms。` : `入门月付相同的品牌之间，平均延迟读数最多相差 ${round(maxGroupGap, 1)} ms。`}</li>
+          )}
+          <li>{spCase === 'rising' ? `在 ${spRows.length} 条单节点测速里，下载读数恰好随入门月付升高，但点数太少，不足以说明关系。` : `在 ${spRows.length} 条单节点测速里，下载读数没有随入门月付一路升高。`}</li>
+          <li>{lineNear ? '按线路描述关键词分组，各组入门月付的中位数与全体接近，看不出“写着某种线路就更贵”。' : '按线路描述关键词分组，各组入门月付的中位数有高有低，但分组大量重叠，不能据此推论线路与价格的关系。'}</li>
+          <li>{noProxy ? '因此，在本站现有数据中，价格不能当作延迟或测速读数的代理指标。' : '现有数据还不足以判断价格能否当作网络读数的代理指标。'}</li>
+        </ul>
+      </div>
+      <div class="card min-w-0">
+        <h3 class="mb-2">不能说的</h3>
+        <ul class="small list-disc space-y-2 pl-5">
+          <li>不能说“价格和网络质量无关”。样本太少、条件太乱，看不出关系和证明没有关系是两回事。</li>
+          <li>不能说哪一家“花得值”或“网络更好”。延迟面板取自不同时段，测速记录的节点、服务器和时刻也对不齐，读数之间不可比。</li>
+          <li>不能推广到没有站长读数的 {outside.length} 家品牌，也不能推广到同一品牌的其他档位、其他时段。</li>
+          <li>不能用一次读数判断长期稳定性：{maxPerBrandKind <= 1 ? '有记录的品牌，每一类实测记录都只有 1 条' : `每个品牌每类实测记录最多只有 ${maxPerBrandKind} 条`}。</li>
+        </ul>
+      </div>
+    </div>
+    <div class="prose mt-6">
+      <h3>为什么本页不计算相关系数</h3>
+      <p>
+        把价格和读数代进公式算一个相关系数并不难，本页刻意没有这样做。延迟一侧只有 {latRows.length} 个点，测速一侧只有 {spRows.length} 个点，样本这么少，任何一个点的变动都可能让系数大幅摆动，甚至改变正负。更要紧的是，这些点不是在同一条件下取得的：时段、节点构成和测速服务器都对不齐，算出来的系数会把这些因素一起装进去，却给人一种“有精确数量关系”的错觉。与其给出一个看起来科学、实际说明不了问题的数字，不如把每个点摊开，让读者看清它们为什么不能直接比较。
+      </p>
+    </div>
+  </Section>
+
+  <Section title="结论与下一步" id="next">
+    <div class="prose">
+      <p>
+        <strong>结论：</strong>{noProxy ? '在本站目前的数据里，价格本身不能当作网络读数的代理指标。' : '本站目前的数据还不足以回答价格能否代表网络表现。'}{latEvidence && widest && `入门月付相同的品牌，平均延迟读数最高可差到 ${round(widest.hi / widest.lo, 1)} 倍；`}{spBeaten.length > 0 && '入门价较高的品牌，单次测速读数也可能低于更便宜的品牌。'}这并不等于“贵的不值”，只是说明从价格推不出网络表现。选购时，价格应当和自己的用量、预算放在一起看（参见 <a href="/pricing/">价格对比</a> 与 <a href="/articles/why-cheapest-is-not-best-value/">为什么最便宜的不一定最划算</a>），网络表现则要靠自己在常用时段试用来确认。
+      </p>
+      <p>要让这个问题能被认真回答，下一步需要的数据是：</p>
+      <ol>
+        <li><strong>同条件的延迟面板：</strong>同一时段、同一条宽带，对多个品牌各测一次，并且至少连续 {MIN_DAYS} 天。这也是评分中“网络稳定性”{stabilityMax != null && `（${stabilityMax} 分）`}出分的前提。</li>
+        <li><strong>同条件的测速：</strong>同一运营商、同一测速服务器、同一时段，测同一地区的节点{speedMax != null && `，对应评分中的“实际测速表现”（${speedMax} 分）`}。</li>
+        <li><strong>写明档位：</strong>每条记录注明测的是哪一档套餐，读数才能和具体的价格对上。</li>
+        <li><strong>品牌内部的档位对照：</strong>{tierLine.length > 0 ? `像${names(tierLine.map((b) => b.display))}${gapAfter(names(tierLine.map((b) => b.display)))}这样资料里写明不同套餐线路不同的品牌，` : '对资料里写明不同套餐线路不同的品牌，'}在同样条件下分别测入门档和高档位，最能直接回答“多花的钱有没有换来不同的线路”。</li>
+      </ol>
+      <p>
+        取得这些记录后，本站会更新本页，样本量足够时再考虑做相关性分析；在那之前，本页的结论只限于“现有数据推不出价格与网络表现的关系”。评分方法见 <a href="/methodology/">评估标准</a>，单次读数的局限见 <a href="/articles/single-speed-test-limitations/">单次测速的局限</a>，其他研究专题见 <a href="/research/">消费研究中心</a>。
+      </p>
+    </div>
+  </Section>
+</Base>
