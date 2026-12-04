@@ -7,7 +7,7 @@ category: "新手消费指南"
 primaryKeyword: "机场购买前检查清单"
 secondaryKeywords: ["机场首购核对事项", "机场套餐条款核对", "机场退款条款怎么看", "机场付款前确认事项"]
 publishDate: "2026-12-03"
-updatedDate: "2026-12-03"
+updatedDate: "2026-12-04"
 links: ["/beginners/", "/knowledge/traffic-rules/", "/knowledge/device-limits/", "/knowledge/refund/", "/knowledge/discounts/"]
 source: "本站原创分析；示例数字为说明用的假设值"
 draft: false

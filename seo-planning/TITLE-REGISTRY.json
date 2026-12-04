@@ -19,7 +19,7 @@
       "crumb": "首页",
       "parent": null,
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "home",
       "center": "01 年度性价比榜单中心"
     },
@@ -47,7 +47,7 @@
       "crumb": "选购指南",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "03 消费者选购中心"
     },
@@ -61,7 +61,7 @@
       "crumb": "价格对比",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "02 机场价格研究中心"
     },
@@ -75,7 +75,7 @@
       "crumb": "套餐比较",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "08 套餐比较研究中心"
     },
@@ -89,7 +89,7 @@
       "crumb": "月付套餐",
       "parent": "/plans/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "08 套餐比较研究中心"
     },
@@ -131,7 +131,7 @@
       "crumb": "成本计算器",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "06 智能消费计算中心"
     },
@@ -145,7 +145,7 @@
       "crumb": "预算规划",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "07 用户需求分类中心"
     },
@@ -173,7 +173,7 @@
       "crumb": "10–20元",
       "parent": "/budget/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "07 用户需求分类中心"
     },
@@ -187,7 +187,7 @@
       "crumb": "20–50元",
       "parent": "/budget/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "07 用户需求分类中心"
     },
@@ -229,7 +229,7 @@
       "crumb": "学生用户",
       "parent": "/users/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "07 用户需求分类中心"
     },
@@ -243,7 +243,7 @@
       "crumb": "轻度用户",
       "parent": "/users/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "07 用户需求分类中心"
     },
@@ -285,7 +285,7 @@
       "crumb": "新手入门",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "09 新手机场学院"
     },
@@ -299,7 +299,7 @@
       "crumb": "品牌资料库",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "04 机场品牌资料库"
     },
@@ -355,7 +355,7 @@
       "crumb": "分时段实测",
       "parent": "/reviews/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "05 真实网络实测中心"
     },
@@ -411,7 +411,7 @@
       "crumb": "消费知识",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "09 新手机场学院"
     },
@@ -425,7 +425,7 @@
       "crumb": "退款与风险",
       "parent": "/knowledge/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "09 新手机场学院"
     },
@@ -439,7 +439,7 @@
       "crumb": "优惠与折扣",
       "parent": "/knowledge/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "09 新手机场学院"
     },
@@ -453,7 +453,7 @@
       "crumb": "流量需求",
       "parent": "/knowledge/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "09 新手机场学院"
     },
@@ -467,7 +467,7 @@
       "crumb": "流量规则",
       "parent": "/knowledge/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "09 新手机场学院"
     },
@@ -537,7 +537,7 @@
       "crumb": "日常用户",
       "parent": "/users/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "leaf",
       "center": "07 用户需求分类中心"
     },
@@ -551,7 +551,7 @@
       "crumb": "研究文章",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "10 原创消费研究中心"
     },
@@ -565,7 +565,7 @@
       "crumb": "工具中心",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "06 智能消费计算中心"
     },
@@ -579,7 +579,7 @@
       "crumb": "数据来源",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "12 评估标准与数据来源中心"
     },
@@ -607,7 +607,7 @@
       "crumb": "关于本站",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "12 评估标准与数据来源中心"
     },
@@ -621,7 +621,7 @@
       "crumb": "联系纠错",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "12 评估标准与数据来源中心"
     },
@@ -635,7 +635,7 @@
       "crumb": "利益披露",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "12 评估标准与数据来源中心"
     },
@@ -649,7 +649,7 @@
       "crumb": "隐私说明",
       "parent": "/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "hub",
       "center": "12 评估标准与数据来源中心"
     },
@@ -663,7 +663,7 @@
       "crumb": "灵动云",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -677,7 +677,7 @@
       "crumb": "暮光加速",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -691,7 +691,7 @@
       "crumb": "微风网络",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -705,7 +705,7 @@
       "crumb": "飞猫云",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -719,7 +719,7 @@
       "crumb": "大佬云",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -733,7 +733,7 @@
       "crumb": "FLYV",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -747,7 +747,7 @@
       "crumb": "浪网",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -761,7 +761,7 @@
       "crumb": "隐形人",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -775,7 +775,7 @@
       "crumb": "梯子云",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -789,7 +789,7 @@
       "crumb": "无忧",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -803,7 +803,7 @@
       "crumb": "Firefly",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -817,7 +817,7 @@
       "crumb": "全球云",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -831,7 +831,7 @@
       "crumb": "灵猫网络",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -845,7 +845,7 @@
       "crumb": "闪跃 FlashLeap",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -859,7 +859,7 @@
       "crumb": "跨界云",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -873,7 +873,7 @@
       "crumb": "Sogo云",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -887,7 +887,7 @@
       "crumb": "唯兔云（V2云）",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -901,7 +901,7 @@
       "crumb": "U1S1（有一说一）",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -915,7 +915,7 @@
       "crumb": "光速云 LightSpeed",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -929,7 +929,7 @@
       "crumb": "星岛梦 StarDream",
       "parent": "/brands/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "brand",
       "center": "04 机场品牌资料库"
     },
@@ -971,7 +971,7 @@
       "crumb": "首次购买机场前需要检查哪些资料？",
       "parent": "/articles/",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "type": "article",
       "center": "10 原创消费研究中心"
     },

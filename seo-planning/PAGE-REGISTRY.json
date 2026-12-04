@@ -19,7 +19,7 @@
       "parent": null,
       "center": "01 年度性价比榜单中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/ranking/",
@@ -39,7 +39,7 @@
       "parent": "/",
       "center": "03 消费者选购中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/pricing/",
@@ -49,7 +49,7 @@
       "parent": "/",
       "center": "02 机场价格研究中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/plans/",
@@ -59,7 +59,7 @@
       "parent": "/",
       "center": "08 套餐比较研究中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/plans/monthly/",
@@ -69,7 +69,7 @@
       "parent": "/plans/",
       "center": "08 套餐比较研究中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/plans/annual/",
@@ -99,7 +99,7 @@
       "parent": "/",
       "center": "06 智能消费计算中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/budget/",
@@ -109,7 +109,7 @@
       "parent": "/",
       "center": "07 用户需求分类中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/budget/under-10/",
@@ -129,7 +129,7 @@
       "parent": "/budget/",
       "center": "07 用户需求分类中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/budget/20-50/",
@@ -139,7 +139,7 @@
       "parent": "/budget/",
       "center": "07 用户需求分类中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/budget/50-plus/",
@@ -169,7 +169,7 @@
       "parent": "/users/",
       "center": "07 用户需求分类中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/users/light/",
@@ -179,7 +179,7 @@
       "parent": "/users/",
       "center": "07 用户需求分类中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/users/heavy/",
@@ -209,7 +209,7 @@
       "parent": "/",
       "center": "09 新手机场学院",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/brands/",
@@ -219,7 +219,7 @@
       "parent": "/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/reviews/",
@@ -259,7 +259,7 @@
       "parent": "/reviews/",
       "center": "05 真实网络实测中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/research/",
@@ -299,7 +299,7 @@
       "parent": "/",
       "center": "09 新手机场学院",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/knowledge/refund/",
@@ -309,7 +309,7 @@
       "parent": "/knowledge/",
       "center": "09 新手机场学院",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/knowledge/discounts/",
@@ -319,7 +319,7 @@
       "parent": "/knowledge/",
       "center": "09 新手机场学院",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/knowledge/traffic/",
@@ -329,7 +329,7 @@
       "parent": "/knowledge/",
       "center": "09 新手机场学院",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/knowledge/traffic-rules/",
@@ -339,7 +339,7 @@
       "parent": "/knowledge/",
       "center": "09 新手机场学院",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/knowledge/device-limits/",
@@ -389,7 +389,7 @@
       "parent": "/users/",
       "center": "07 用户需求分类中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/articles/",
@@ -399,7 +399,7 @@
       "parent": "/",
       "center": "10 原创消费研究中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/tools/",
@@ -409,7 +409,7 @@
       "parent": "/",
       "center": "06 智能消费计算中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/data-sources/",
@@ -419,7 +419,7 @@
       "parent": "/",
       "center": "12 评估标准与数据来源中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/price-archive/",
@@ -439,7 +439,7 @@
       "parent": "/",
       "center": "12 评估标准与数据来源中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/contact/",
@@ -449,7 +449,7 @@
       "parent": "/",
       "center": "12 评估标准与数据来源中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/disclosure/",
@@ -459,7 +459,7 @@
       "parent": "/",
       "center": "12 评估标准与数据来源中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/privacy/",
@@ -469,7 +469,7 @@
       "parent": "/",
       "center": "12 评估标准与数据来源中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/brands/lingdongyun/",
@@ -480,7 +480,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -492,7 +492,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -504,7 +504,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -516,7 +516,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -528,7 +528,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -540,7 +540,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -552,7 +552,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -564,7 +564,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -576,7 +576,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -588,7 +588,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -600,7 +600,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -612,7 +612,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": false
     },
     {
@@ -624,7 +624,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -636,7 +636,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -648,7 +648,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -660,7 +660,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": false
     },
     {
@@ -672,7 +672,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -684,7 +684,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": true
     },
     {
@@ -696,7 +696,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": false
     },
     {
@@ -708,7 +708,7 @@
       "parent": "/brands/",
       "center": "04 机场品牌资料库",
       "indexStatus": "index",
-      "lastmod": "2026-12-03",
+      "lastmod": "2026-12-04",
       "hasBenchmark": false
     },
     {
@@ -742,7 +742,7 @@
       "parent": "/articles/",
       "center": "10 原创消费研究中心",
       "indexStatus": "index",
-      "lastmod": "2026-12-03"
+      "lastmod": "2026-12-04"
     },
     {
       "url": "/articles/how-to-read-plan-price-table/",

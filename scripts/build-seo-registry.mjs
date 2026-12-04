@@ -15,7 +15,17 @@ const pad = (n) => String(n).padStart(3, '0');
 // 不满足内容条件、暂不收录的页面（返回 200 但 noindex，且不进入 sitemap）
 const NOINDEX = new Set(['/price-archive/']);
 // 页面实际内容修改日期。只有内容真实变化时才手动更新，禁止用构建时间。
-const LASTMOD = {};
+// 页面主体内容实际有变化的日期（页头页脚等全站通用部分的改动不计）。只登记真实变化的页面，不批量刷新日期。
+// 2026-12-04：首页性价比解读改写；品牌卡片资料要点；品牌页“不影响原价”说明与优惠码使用限制（站长补充）；
+// 关键词冲突修正涉及的 Title / H1 / Description；依赖优惠码使用限制的计数与工具数据。
+const CHANGED_20261204 = [
+  '/', '/brands/', '/about/', '/contact/', '/data-sources/', '/disclosure/', '/privacy/',
+  '/budget/', '/budget/10-20/', '/budget/20-50/', '/beginners/', '/guide/', '/calculator/', '/plans/', '/plans/monthly/', '/pricing/', '/tools/',
+  '/users/students/', '/users/light/', '/users/everyday/', '/reviews/peak-hours/',
+  '/articles/', '/knowledge/', '/knowledge/refund/', '/knowledge/traffic/', '/knowledge/traffic-rules/', '/knowledge/discounts/',
+  ...['lingdongyun', 'muguang', 'weifeng', 'flycat', 'dalaoyun', 'flyv', 'wavenet', 'yinxingren', 'laddercloud', 'wuyou', 'firefly', 'globalcloud', 'lingmao', 'flashleap', 'kuajie', 'sogo', 'rabbit', 'u1s1', 'lightspeed', 'stardream'].map((id) => `/brands/${id}/`),
+];
+const LASTMOD = Object.fromEntries(CHANGED_20261204.map((u) => [u, '2026-12-04']));
 
 // ---------- 文章 frontmatter ----------
 export function parseFrontmatter(text) {
